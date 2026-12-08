@@ -219,7 +219,8 @@ export function toOption(path: string, item: EditorCompletionItem, rank: number)
     type: item.kind,
     detail: item.detail ?? undefined,
     apply: withAdditionalEdits(path, item, callable ? applyCall(item.label) : needsEdit ? applyEdit(item) : (item.insertText ?? item.label)),
-    boost: Math.max(-99, 99 - rank),
+    // Never as low as the plain words of the document (`wordCompletion`, -99).
+    boost: Math.max(-98, 99 - rank),
     info: async () => {
       let doc = item.documentation;
       if (!doc && item.raw) doc = (await lspApi.completionResolve(path, item.raw).catch(() => null))?.documentation;
