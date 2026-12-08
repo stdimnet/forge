@@ -1828,8 +1828,9 @@ defaults with macOS in parentheses; the full list is in the
   services, Twig, DQL, …). Each item has a kind icon (class, method, property, variable,
   keyword, …).
 - **Basic Completion** `Ctrl+Space` (also `Shift+Space`) opens it explicitly. Then words
-  that already occur in the document are offered as well; this works in every file, even
-  without a language server.
+  that already occur in the document are offered as well, below the code completion items;
+  this works in every file, even without a language server.
+- The list scrolls with the mouse wheel; `Up` / `Down` keep the selected item visible.
 - `Enter` or `Tab` accepts. Functions are inserted with parentheses and the caret between
   them; snippet placeholders from the server can be filled in with `Tab`.
 - Brackets and quotes are closed automatically.
