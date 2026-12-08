@@ -1,7 +1,10 @@
+import { CompletionContext } from "@codemirror/autocomplete";
+import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
+import { registerMock } from "@/ipc";
 import type { EditorCompletionItem } from "@/ipc/lsp";
-import { toCodeMirrorSnippet, toOption } from "./completion";
+import { lspCompletionSource, registerCompletionItemFilter, toCodeMirrorSnippet, toOption } from "./completion";
 
 describe("toCodeMirrorSnippet", () => {
   it("wraps numbered tab stops and turns the final stop into an empty field", () => {
@@ -56,5 +59,24 @@ describe("toOption", () => {
     (option.apply as (v: EditorView, c: unknown, from: number, to: number) => void)(view, option, 4, 7);
     expect(view.state.doc.toString()).toBe('{\n  "enabled": true\n}');
     view.destroy();
+  });
+});
+
+describe("item filters", () => {
+  it("drop the server's items another source owns at the position", async () => {
+    registerMock("lsp_completion", () => ({
+      isIncomplete: false,
+      items: [
+        { label: "return", kind: "keyword", raw: null },
+        { label: "Request", kind: "class", raw: null },
+      ],
+    }));
+    registerCompletionItemFilter(async (path) => (path === "filtered.php" ? (item) => item.kind !== "keyword" : null));
+    const labels = async (path: string) => {
+      const result = await lspCompletionSource(path)(new CompletionContext(EditorState.create({ doc: "re" }), 2, true));
+      return result?.options.map((o) => o.label);
+    };
+    expect(await labels("plain.php")).toEqual(["Request", "return"]);
+    expect(await labels("filtered.php")).toEqual(["Request"]);
   });
 });

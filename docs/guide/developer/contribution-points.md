@@ -37,6 +37,7 @@ On the Rust side, plugins contribute **data** through their manifest (see
 | `registerDeclarationProvider` | `features/lsp/goto.ts` | framework targets for Go to Declaration (tried before the LSP) |
 | `registerFormatProvider` | `features/lsp/format.ts` | a formatter tried before the language server |
 | `registerCompletionKind` | `features/lsp/completion.ts` | icons/colors for custom completion kinds |
+| `registerCompletionItemFilter` | `features/lsp/completion.ts` | a source that knows the position decides which of the language server's completion items fit (PHP's context completion) |
 | `registerSearchProvider` | `features/search/providers.ts` | candidates for a Search Everywhere tab |
 | `registerIconTheme` / `contributes.iconThemes` | `features/iconThemes/state.ts` / plugin manifest | a file icon theme (see [Icon themes](icon-themes.md)) |
 | `registerStructureProvider` | `features/php/StructureView.tsx` | the Structure tool window for another language |

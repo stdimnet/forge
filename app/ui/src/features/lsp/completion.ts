@@ -231,6 +231,23 @@ export function toOption(path: string, item: EditorCompletionItem, rank: number)
   return option;
 }
 
+/**
+ * Decides which of the server's items fit at a position, for a source that knows more about
+ * it (PHP's context completion owns the keywords and knows a class body from a statement).
+ * Resolves to a predicate, or null to keep everything.
+ */
+export type CompletionItemFilter = (path: string, ctx: CompletionContext) => Promise<((item: EditorCompletionItem) => boolean) | null>;
+const itemFilters: CompletionItemFilter[] = [];
+
+export function registerCompletionItemFilter(filter: CompletionItemFilter): void {
+  itemFilters.push(filter);
+}
+
+async function filtersAt(path: string, ctx: CompletionContext): Promise<((item: EditorCompletionItem) => boolean)[]> {
+  const found = await Promise.all(itemFilters.map((f) => f(path, ctx).catch(() => null)));
+  return found.filter((f) => f !== null);
+}
+
 export function lspCompletionSource(path: string) {
   return async (ctx: CompletionContext): Promise<CompletionResult | null> => {
     const line = ctx.state.doc.lineAt(ctx.pos);
@@ -241,10 +258,11 @@ export function lspCompletionSource(path: string) {
     if (!ctx.explicit && !word && !triggered) return null;
 
     await syncNow(path);
-    const list = await lspApi.completion(path, toLsp(ctx.state.doc, ctx.pos)).catch(() => null);
-    if (!list || ctx.aborted || !list.items.length) return null;
+    const [list, keep] = await Promise.all([lspApi.completion(path, toLsp(ctx.state.doc, ctx.pos)).catch(() => null), filtersAt(path, ctx)]);
+    const items = list?.items.filter((item) => keep.every((fits) => fits(item))) ?? [];
+    if (!list || ctx.aborted || !items.length) return null;
 
-    const sorted = [...list.items].sort((a, b) => (a.sortText ?? a.label).localeCompare(b.sortText ?? b.label));
+    const sorted = [...items].sort((a, b) => (a.sortText ?? a.label).localeCompare(b.sortText ?? b.label));
     const replace = sorted.find((i) => i.replaceRange)?.replaceRange;
     const from = replace ? Math.min(fromLsp(ctx.state.doc, replace.start), ctx.pos) : ctx.pos - word.length;
     return {
