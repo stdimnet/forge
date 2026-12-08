@@ -6,6 +6,8 @@
 //! - [`index::ProjectIndex`] indexes a workspace in parallel with an mtime-keyed cache,
 //!   fuzzy symbol search, file structure and lazy vendor resolution.
 //! - [`hover`] renders index-based hover markdown.
+//! - [`complete`] and [`context`]: completion of expected values (metadata, attributes) and
+//!   from the caret's context (variables, keywords, members to override).
 //! - [`generate`] implements the "Generate" actions (constructor, accessors, overrides, ...).
 //! - [`navigate`] Go to Declaration, Find Usages, implementations and gutter markers.
 //! - [`hierarchy`] Type, Method and Call Hierarchy.
@@ -24,6 +26,7 @@ pub mod callsite;
 pub mod cleanup;
 pub mod complete;
 pub mod composer;
+pub mod context;
 pub mod create;
 pub mod dataflow;
 pub mod docblock;

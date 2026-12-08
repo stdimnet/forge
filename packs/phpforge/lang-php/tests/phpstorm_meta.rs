@@ -185,9 +185,20 @@ fn completes_expected_arguments_and_map_keys() {
     )
     .unwrap();
     assert_eq!(&src[c.from..c.to + 1], "ca|");
-    // Nothing for other arguments.
+    // No expected values for other arguments: completion from the caret's context.
     let src = format!("{DRAFT_HEAD}    $order->sortBy(|);\n  }}\n}}\n");
-    assert!(complete_at(&mut idx, &src).is_empty());
+    let c = phpforge_lang_php::complete::complete(
+        &mut idx,
+        "app/Http/Draft.php",
+        &src.replacen('|', "", 1),
+        src.find('|').unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        c.context,
+        Some(phpforge_lang_php::context::PhpContext::Expression)
+    );
+    assert_eq!(c.items[0].label, "$order");
 }
 
 #[test]
