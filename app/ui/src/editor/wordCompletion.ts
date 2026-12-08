@@ -6,7 +6,16 @@
 import { EditorState } from "@codemirror/state";
 import { completeAnyWord, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 
-export const explicitWords = (ctx: CompletionContext): CompletionResult | null | Promise<CompletionResult | null> =>
-  ctx.explicit ? completeAnyWord(ctx) : null;
+/** Plain words rank below every option of a language's own sources (code completion first). */
+const WORD_BOOST = -99;
+
+const ranked = (result: CompletionResult | null): CompletionResult | null =>
+  result && { ...result, options: result.options.map((o) => ({ ...o, boost: WORD_BOOST })) };
+
+export const explicitWords = (ctx: CompletionContext): CompletionResult | null | Promise<CompletionResult | null> => {
+  if (!ctx.explicit) return null;
+  const words = completeAnyWord(ctx);
+  return words instanceof Promise ? words.then(ranked) : ranked(words);
+};
 
 export const wordCompletion = EditorState.languageData.of(() => [{ autocomplete: explicitWords }]);

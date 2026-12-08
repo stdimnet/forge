@@ -24,6 +24,10 @@ describe("word completion", () => {
     const res = await explicitWords(contextAt("fooBar fooBaz foo|", true));
     expect(res?.options.map((o) => o.label).sort()).toEqual(["fooBar", "fooBaz"]);
   });
+  it("ranks words below the options of code completion", async () => {
+    const res = await explicitWords(contextAt("fooBar foo|", true));
+    expect(res?.options.map((o) => o.boost)).toEqual([-99]);
+  });
   it("stays quiet while typing", () => {
     expect(explicitWords(contextAt("fooBar foo|", false))).toBeNull();
   });
