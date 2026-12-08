@@ -250,7 +250,9 @@ export function completionAt(path: string, pos: LspPosition): EditorCompletionLi
   else if (/->$/.test(before)) items = modelMembers;
   else if (/::$/.test(before)) items = staticMembers;
   else if (prefixMatch[0].startsWith("$")) items = variables;
-  else items = globals;
+  // Like php-lsp: names need a prefix. An empty line is completed from the caret's context
+  // (`php_complete`).
+  else items = prefixMatch[0] ? globals : [];
   const toItem = (i: Omit<EditorCompletionItem, "raw">, idx: number): EditorCompletionItem => {
     const key = i.kind === "method" || i.kind === "function" ? `${i.label}()` : i.label;
     return {

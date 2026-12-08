@@ -23,19 +23,26 @@ export interface PhpProblem {
   fix?: PhpProblemFix;
 }
 
-export type PhpCompletionKind = "value" | "constant" | "key" | "class";
+export type PhpCompletionKind = "value" | "constant" | "key" | "class" | "keyword" | "variable" | "method";
 
 export interface PhpCompletionItem {
   label: string;
   insert: string;
   kind: PhpCompletionKind;
   detail?: string;
+  /** Where the caret goes inside `insert`; its end if unset. */
+  caret?: number;
 }
+
+/** Where the caret is, for completion from its context (`phpforge_lang_php::context`). */
+export type PhpContext = "file" | "statement" | "expression" | "classBody" | "classMember";
 
 export interface PhpCompletion {
   from: number;
   to: number;
   items: PhpCompletionItem[];
+  /** Set when the items come from the caret's context instead of expected values. */
+  context?: PhpContext;
 }
 
 /** A parameter marked `#[Language]`: arguments of calls to `name` carry `language`. */

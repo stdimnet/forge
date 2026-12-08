@@ -2,20 +2,23 @@
  * PHPStorm metadata and JetBrains attributes in the PHP editor: Forge's inspections
  * (deprecated symbols struck through, expected values, `#[Immutable]` writes, unused
  * `#[Pure]` results, unreachable code after exit points, the PSR-4 namespace check) and the
- * completion of expected arguments, return values and `#[ArrayShape]` keys. Everything is
+ * completion of expected arguments, return values and `#[ArrayShape]` keys, or else of what
+ * the caret's context allows (variables and keywords in code, modifiers and methods to
+ * override in a class body, declarations at file level). Everything is
  * computed by the PHP index in Rust (`php_inspect`, `php_complete`); quick-fixes ("Replace
  * with …", "Set namespace to …") come through Alt+Enter with the other PHP intentions.
  */
 import { createEffect, createRoot, on } from "solid-js";
-import { EditorState, type Extension } from "@codemirror/state";
+import { EditorState, type Extension, type Text } from "@codemirror/state";
 import { ViewPlugin, type EditorView, type ViewUpdate } from "@codemirror/view";
 import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
 import { KeyRound } from "lucide-solid";
-import { phpMetaApi, type PhpCompletion, type PhpCompletionItem, type PhpProblem } from "@/ipc/phpMeta";
+import { phpMetaApi, type PhpCompletion, type PhpCompletionItem, type PhpContext, type PhpProblem } from "@/ipc/phpMeta";
 import type { EditorDiagnostic } from "@/ipc/lsp";
 import { PHP_INSPECTIONS_SOURCE, publishDiagnostics } from "@/features/lsp/store";
-import { registerCompletionKind } from "@/features/lsp/completion";
+import { registerCompletionItemFilter, registerCompletionKind } from "@/features/lsp/completion";
 import { toLsp } from "@/features/lsp/util";
+import { languageIdFor } from "@/editor/languages";
 import { getSetting } from "@/state/settings";
 import { isPluginActive } from "@/state/project";
 import { lastStats } from "./status";
@@ -93,7 +96,7 @@ function applyItem(item: PhpCompletionItem, answer: PhpCompletion, requestPos: n
     const end = Math.max(to, answer.to + (to - requestPos));
     view.dispatch({
       changes: { from: start, to: Math.min(end, view.state.doc.length), insert: item.insert },
-      selection: { anchor: start + item.insert.length },
+      selection: { anchor: start + (item.caret ?? item.insert.length) },
       userEvent: "input.complete",
     });
   };
@@ -102,6 +105,7 @@ function applyItem(item: PhpCompletionItem, answer: PhpCompletion, requestPos: n
 export function toOptions(answer: PhpCompletion, pos: number): Completion[] {
   return answer.items.map((item, i) => ({
     label: item.label,
+    displayLabel: item.kind === "method" ? `${item.label}()` : undefined,
     type: item.kind,
     detail: item.detail,
     // Expected values come first, in their declared order.
@@ -115,14 +119,56 @@ export function mayComplete(before: string): boolean {
   return /[([,|]\s*['"]?[\w\\:]*$/.test(before) || /[=!]==?\s*['"]?[\w\\:]*$/.test(before);
 }
 
+/** A plain word is being typed: not a variable, a member or a qualified name. */
+export function typesWord(before: string): boolean {
+  return /(?<![\w$\\]|->|::)[A-Za-z_]\w*$/.test(before);
+}
+
+let lastRequest: { path: string; doc: Text; pos: number; answer: Promise<PhpCompletion | null> } | null = null;
+
+/**
+ * The backend's answer at the caret, or null where there is nothing to ask. The completion
+ * source and the filter of the server's items ask for the same position: one request.
+ */
+function answerAt(path: string, ctx: CompletionContext): Promise<PhpCompletion | null> {
+  if (!isPluginActive("forge.php")) return Promise.resolve(null);
+  const line = ctx.state.doc.lineAt(ctx.pos);
+  const before = line.text.slice(0, ctx.pos - line.from);
+  if (!ctx.explicit && !mayComplete(before) && !typesWord(before)) return Promise.resolve(null);
+  const { doc } = ctx.state;
+  if (lastRequest?.path !== path || lastRequest.doc !== doc || lastRequest.pos !== ctx.pos) {
+    const answer = phpMetaApi.complete(path, ctx.pos, doc.toString()).catch(() => null);
+    lastRequest = { path, doc, pos: ctx.pos, answer };
+  }
+  return lastRequest.answer.then((answer) => (answer && usable(answer, ctx) ? answer : null));
+}
+
+/** Completion from the context does not pop up by itself before a word is typed (after `(` or `=`). */
+function usable(answer: PhpCompletion, ctx: CompletionContext): boolean {
+  return answer.items.length > 0 && (!answer.context || ctx.explicit || answer.from < ctx.pos);
+}
+
+const TYPE_KINDS = new Set(["class", "interface", "enum", "struct", "module"]);
+
+/**
+ * Which of the language server's items fit the context: Forge lists the keywords that are
+ * valid there. A member declaration starts with a modifier, after which a type may follow.
+ */
+export function serverItemFits(context: PhpContext): (item: { kind: string }) => boolean {
+  if (context === "classBody") return () => false;
+  return context === "classMember" ? (item) => TYPE_KINDS.has(item.kind) : (item) => item.kind !== "keyword";
+}
+
+registerCompletionItemFilter(async (path, ctx) => {
+  if (languageIdFor(path) !== "php") return null;
+  const context = (await answerAt(path, ctx))?.context;
+  return context ? serverItemFits(context) : null;
+});
+
 function completionSource(path: string) {
   return async (ctx: CompletionContext): Promise<CompletionResult | null> => {
-    if (!isPluginActive("forge.php")) return null;
-    const line = ctx.state.doc.lineAt(ctx.pos);
-    const before = line.text.slice(0, ctx.pos - line.from);
-    if (!ctx.explicit && !mayComplete(before)) return null;
-    const answer = await phpMetaApi.complete(path, ctx.pos, ctx.state.doc.toString()).catch(() => null);
-    if (!answer || ctx.aborted || !answer.items.length) return null;
+    const answer = await answerAt(path, ctx);
+    if (!answer || ctx.aborted) return null;
     return { from: Math.min(answer.from, ctx.pos), options: toOptions(answer, ctx.pos), validFor: /^[\w\\:]*$/ };
   };
 }

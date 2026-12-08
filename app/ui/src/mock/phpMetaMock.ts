@@ -171,6 +171,58 @@ registerMock("php_inspect", async ({ path, content }): Promise<PhpProblem[]> => 
   return out.sort((a, b) => a.start - b.start);
 });
 
+const kw = (label: string, insert = `${label} `): PhpCompletionItem => {
+  const caret = insert.indexOf("|");
+  return { label, insert: insert.replace("|", ""), kind: "keyword", ...(caret < 0 ? {} : { caret }) };
+};
+const MOCK_STATEMENTS = [kw("return"), kw("if", "if (|)"), kw("foreach", "foreach (|)"), kw("for", "for (|)"), kw("while", "while (|)"), kw("switch", "switch (|)"), kw("try"), kw("throw"), kw("echo")];
+const MOCK_EXPRESSIONS = [kw("new"), kw("function"), kw("fn"), kw("static", "static"), kw("match", "match (|)"), kw("isset", "isset(|)"), kw("empty", "empty(|)"), kw("true", "true"), kw("false", "false"), kw("null", "null")];
+const MOCK_DECLARATIONS = ["namespace", "use", "class", "interface", "trait", "enum", "abstract", "final", "const"].map((k) => kw(k));
+const MOCK_MODIFIERS = ["public", "protected", "private", "static", "abstract", "final", "readonly"];
+
+/**
+ * Completion from the caret's context, a much simplified stand-in for
+ * `phpforge_lang_php::context` (the PHP pack parses with tree-sitter, which is not part of
+ * the WebAssembly build): braces decide between file, class body and code.
+ */
+export function mockContextCompletion(text: string, at: number): PhpCompletion | null {
+  const from = at - (/[A-Za-z_]\w*$/.exec(text.slice(0, at))?.[0].length ?? 0);
+  const before = text.slice(0, from);
+  if (!before.includes("<?") || /(->|::|[$\\])$/.test(before)) return null;
+  // Strings and comments neither open blocks nor declare variables.
+  const code = before.replace(/\/\*[\s\S]*?\*\/|\/\/.*|#(?!\[).*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g, "''");
+  if (/['"]/.test(code.replace(/''/g, "")) || /\/\*/.test(code)) return null;
+  const stack: { kind: "class" | "function" | "block"; start: number }[] = [];
+  let statement = 0;
+  for (let i = 0; i < code.length; i++) {
+    const c = code[i];
+    if (c === "{") {
+      const head = code.slice(statement, i);
+      stack.push({ kind: /\b(class|interface|trait|enum)\b/.test(head) ? "class" : /\b(function|fn)\b/.test(head) ? "function" : "block", start: statement });
+    } else if (c === "}") stack.pop();
+    if (c === "{" || c === "}" || c === ";") statement = i + 1;
+  }
+  const typed = code.slice(statement).replace(/<\?php|#\[[^\]]*\]/g, "").trim();
+  const scope = [...stack].reverse().find((f) => f.kind !== "block");
+  const answer = (context: PhpCompletion["context"], items: PhpCompletionItem[]): PhpCompletion => ({ from, to: at, items, context });
+  if (scope?.kind === "class") {
+    const words = typed ? typed.split(/\s+/) : [];
+    if (!words.every((w) => MOCK_MODIFIERS.includes(w))) return null;
+    const visibility = ["public", "protected", "private"];
+    const others = ["static", "abstract", "final", "readonly"].filter((m) => !words.includes(m));
+    const labels = [...(words.some((w) => visibility.includes(w)) ? [] : visibility), "function", ...others, "const", ...(words.length ? [] : ["use"])];
+    return answer(words.length ? "classMember" : "classBody", labels.map((label) => kw(label)));
+  }
+  const expression = /([=(,[.!?:+*/-]|\b(return|echo|throw|print))$/.test(typed);
+  if (typed && !expression) return null;
+  const body = scope ? code.slice(scope.start) : code;
+  const names = [...new Set([...body.matchAll(/(?<!::)\$[A-Za-z_]\w*/g)].map((m) => m[0]).reverse())].filter((v) => v !== "$this");
+  const inMethod = scope !== undefined && stack.some((f) => f.kind === "class") && !/\bstatic\s+function\b/.test(code.slice(scope.start, scope.start + 200).split("{")[0]);
+  const variables: PhpCompletionItem[] = [...names, ...(inMethod ? ["$this"] : [])].map((v) => ({ label: v, insert: v, kind: "variable" }));
+  if (expression) return answer("expression", [...variables, ...MOCK_EXPRESSIONS]);
+  return stack.length ? answer("statement", [...variables, ...MOCK_STATEMENTS, ...MOCK_EXPRESSIONS]) : answer("file", [...variables, ...MOCK_STATEMENTS, ...MOCK_EXPRESSIONS, ...MOCK_DECLARATIONS]);
+}
+
 registerMock("php_complete", ({ path, offset, content }): PhpCompletion | null => {
   const p = String(path);
   const text = (content as string | undefined) ?? mockFiles[p] ?? "";
@@ -207,7 +259,7 @@ registerMock("php_complete", ({ path, offset, content }): PhpCompletion | null =
     const values = info?.expected[index];
     if (values?.length) return { from, to: at + rest, items: items(values, "expected value") };
   }
-  return null;
+  return inString ? null : mockContextCompletion(text, at);
 });
 
 registerMock("php_language_places", () => []);
