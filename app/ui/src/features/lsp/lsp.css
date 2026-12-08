@@ -326,6 +326,10 @@
   max-height: 19em;
   min-width: 380px;
   max-width: 560px;
+  /* CodeMirror keeps the selection visible by adding to scrollTop: an animated scroll
+     (Appearance | Smooth scrolling animates listboxes) makes it read positions mid-way and
+     jump back and forth while the arrow key repeats. */
+  scroll-behavior: auto;
 }
 .cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li {
   display: flex;
