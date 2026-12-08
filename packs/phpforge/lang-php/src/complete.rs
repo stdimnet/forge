@@ -1,7 +1,9 @@
-//! Completion from PHPStorm metadata and JetBrains attributes, next to the language
-//! server's: expected arguments (`expectedArguments()`, `#[ExpectedValues]`, the keys of
+//! Forge's own PHP completion, next to the language server's. From PHPStorm metadata and
+//! JetBrains attributes: expected arguments (`expectedArguments()`, `#[ExpectedValues]`, the keys of
 //! `override()` maps such as service ids), expected return values in comparisons
-//! (`$order->status() === '|'`) and the keys of an `#[ArrayShape]` (`$data['|']`).
+//! (`$order->status() === '|'`) and the keys of an `#[ArrayShape]` (`$data['|']`). Where
+//! none of them applies, [`crate::context`] completes from the position of the caret
+//! (variables and keywords in code, members in a class body, declarations at file level).
 //! Offsets are bytes here; [`crate::service::complete`] converts to UTF-16.
 
 use serde::{Deserialize, Serialize};
@@ -10,6 +12,7 @@ use crate::attributes::{class_constants, expected_values, qualify_value, string_
 use crate::callsite::{
     call_at, callee_before, callee_decl, declaring_file, scan_to, shape_of, Callee, Decl,
 };
+use crate::context::PhpContext;
 use crate::index::ProjectIndex;
 use crate::model::FileIndex;
 use crate::navigate::{find_class, matching_open};
@@ -26,6 +29,12 @@ pub enum PhpCompletionKind {
     Key,
     /// A class (`Mailer::class` keys of a metadata map).
     Class,
+    /// A keyword valid at the caret.
+    Keyword,
+    /// A local variable, parameter or `$this`.
+    Variable,
+    /// A method of a parent or interface, inserted as a stub.
+    Method,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,6 +47,9 @@ pub struct PhpCompletionItem {
     /// Type of a key, or where the values come from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// Where the caret goes inside `insert` (UTF-16 units from its start); its end if unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caret: Option<usize>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,6 +58,9 @@ pub struct PhpCompletion {
     pub from: usize,
     pub to: usize,
     pub items: Vec<PhpCompletionItem>,
+    /// Set for completion from the caret's context (see [`crate::context`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<PhpContext>,
 }
 
 fn is_word(c: char) -> bool {
@@ -203,6 +218,7 @@ fn value_items(values: &[String], in_string: bool, detail: &str) -> Vec<PhpCompl
                     insert: inner,
                     kind: PhpCompletionKind::Value,
                     detail: Some(detail.to_string()),
+                    caret: None,
                 })
             } else {
                 Some(PhpCompletionItem {
@@ -214,6 +230,7 @@ fn value_items(values: &[String], in_string: bool, detail: &str) -> Vec<PhpCompl
                         kind_of(v)
                     },
                     detail: Some(detail.to_string()),
+                    caret: None,
                 })
             }
         })
@@ -232,6 +249,17 @@ pub fn complete(
         return None;
     }
     let file = parser::index_source(rel, src);
+    meta_complete(index, &file, src, offset)
+        .or_else(|| crate::context::complete(index, &file, src, offset))
+}
+
+/// Expected values and array shape keys at `offset`.
+fn meta_complete(
+    index: &mut ProjectIndex,
+    file: &FileIndex,
+    src: &str,
+    offset: usize,
+) -> Option<PhpCompletion> {
     let (_, string) = scan_to(src, offset);
 
     // 1. `$data['|` / `$data[|`: the keys of an `#[ArrayShape]`.
@@ -246,7 +274,7 @@ pub fn complete(
         }
     };
     if let Some(open) = bracket {
-        if let Some(shape) = shape_of(index, &file, src, open, 0) {
+        if let Some(shape) = shape_of(index, file, src, open, 0) {
             let in_string = string.is_some();
             let items = shape
                 .keys
@@ -260,13 +288,19 @@ pub fn complete(
                     },
                     kind: PhpCompletionKind::Key,
                     detail: Some(shape.key_type(k)),
+                    caret: None,
                 })
                 .collect::<Vec<_>>();
             let to = match string {
                 Some(s) => string_rest_end(src, offset, s.quote_char),
                 None => offset,
             };
-            return (!items.is_empty()).then_some(PhpCompletion { from, to, items });
+            return (!items.is_empty()).then_some(PhpCompletion {
+                from,
+                to,
+                items,
+                context: None,
+            });
         }
     }
 
@@ -284,10 +318,10 @@ pub fn complete(
         let Some(open) = matching_open(src, left.len() - 1) else {
             break;
         };
-        let Some((callee, _)) = callee_before(index, &file, src, open) else {
+        let Some((callee, _)) = callee_before(index, file, src, open) else {
             break;
         };
-        let (values, _) = expected_return_values(index, &file, &callee);
+        let (values, _) = expected_return_values(index, file, &callee);
         let items = value_items(&values, string.is_some(), "expected return value");
         if items.is_empty() {
             return None;
@@ -297,12 +331,17 @@ pub fn complete(
             None => offset,
         };
         let from = string.map_or(value_start, |s| s.quote + 1);
-        return Some(PhpCompletion { from, to, items });
+        return Some(PhpCompletion {
+            from,
+            to,
+            items,
+            context: None,
+        });
     }
 
     // 3. An argument: expected arguments, `#[ExpectedValues]`, map keys.
-    let site = call_at(index, &file, src, offset)?;
-    let (values, flags) = expected_argument_values(index, &file, &site.callee, site.argument);
+    let site = call_at(index, file, src, offset)?;
+    let (values, flags) = expected_argument_values(index, file, &site.callee, site.argument);
     let detail = if flags {
         "expected flag"
     } else {
@@ -316,5 +355,10 @@ pub fn complete(
         Some(s) => (s.quote + 1, string_rest_end(src, offset, s.quote_char)),
         None => (prefix_start(src, offset), offset),
     };
-    Some(PhpCompletion { from, to, items })
+    Some(PhpCompletion {
+        from,
+        to,
+        items,
+        context: None,
+    })
 }

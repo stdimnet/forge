@@ -1831,6 +1831,9 @@ defaults with macOS in parentheses; the full list is in the
   that already occur in the document are offered as well, below the code completion items;
   this works in every file, even without a language server.
 - The list scrolls with the mouse wheel; `Up` / `Down` keep the selected item visible.
+- In PHP files it also works on an empty line: variables and keywords in code, modifiers
+  and methods to override in a class body, declarations at file level. See
+  [PHP](docs/guide/user/php.md#completion-from-the-carets-context).
 - `Enter` or `Tab` accepts. Functions are inserted with parentheses and the caret between
   them; snippet placeholders from the server can be filled in with `Tab`.
 - Brackets and quotes are closed automatically.
@@ -10557,6 +10560,30 @@ index answers alone.
 ![PHP hover](docs/screenshots/php-hover.png)
 
 ![Hover from the index](docs/screenshots/php-hover-index-fallback.png)
+
+## Completion from the caret's context
+
+php-lsp completes members (`$user->`), variables after `$` and names once you type them.
+On an empty line, or for a plain word, Forge adds what is valid where the caret is. Press
+`Ctrl+Space` (Basic Completion) on an empty line, or just start typing:
+
+| Where | Offered |
+| --- | --- |
+| Function or method body, at the start of a statement | the local variables and parameters (most recently used first), `$this` in non-static methods, and statement keywords: `return`, `if`, `foreach`, `for`, `while`, `switch`, `try`, `throw`, `echo`, …; `break` and `continue` inside loops, `else` / `elseif` after an `if` block, `catch` / `finally` after `try` |
+| Inside an expression (`$x = `, `foo(`, `return `) | variables, `$this`, and `new`, `fn`, `function`, `match`, `static`, `isset`, `empty`, `true`, `false`, `null`, `self`, `parent`, … |
+| Class body | the modifiers and member keywords that may still follow: `public`, `protected`, `private`, `function`, `static`, `const`, `abstract`, `final`, `readonly`, `use` (traits), `case` in enums; and the methods of parents and interfaces that can be implemented or overridden, inserted as a stub with the caret in its body (also after `public function `) |
+| File level | `namespace`, `use`, `class`, `interface`, `trait`, `enum`, `abstract`, `final`, `function`, `const`, next to the statement keywords |
+
+Typing a word filters the list; a variable is found without its `$` (`gre` offers
+`$greeting`). Keywords with parentheses put the caret between them (`if (|)`). Keywords the
+language server offers are limited to these lists, and in a class body only types are taken
+from it, so `function` is not buried under global functions. Live templates and, after
+`Ctrl+Space`, words of the document follow below. Nothing is offered inside strings,
+comments and outside `<?php … ?>`.
+
+![Completion in a method body](docs/screenshots/php-context-completion.png)
+
+![Completion in a class body](docs/screenshots/php-context-completion-class.png)
 
 ## Generate
 
@@ -27354,6 +27381,7 @@ On the Rust side, plugins contribute **data** through their manifest (see
 | `registerDeclarationProvider` | `features/lsp/goto.ts` | framework targets for Go to Declaration (tried before the LSP) |
 | `registerFormatProvider` | `features/lsp/format.ts` | a formatter tried before the language server |
 | `registerCompletionKind` | `features/lsp/completion.ts` | icons/colors for custom completion kinds |
+| `registerCompletionItemFilter` | `features/lsp/completion.ts` | a source that knows the position decides which of the language server's completion items fit (PHP's context completion) |
 | `registerSearchProvider` | `features/search/providers.ts` | candidates for a Search Everywhere tab |
 | `registerIconTheme` / `contributes.iconThemes` | `features/iconThemes/state.ts` / plugin manifest | a file icon theme (see [Icon themes](docs/guide/developer/icon-themes.md)) |
 | `registerStructureProvider` | `features/php/StructureView.tsx` | the Structure tool window for another language |
@@ -39215,6 +39243,7 @@ PHPForge language pack: PHP support built on tree-sitter.
 | `callsite.rs` | The call around a position, text based so it works while typing (`call_at`, `scan_to`: open brackets, argument index, the string literal the caret is in), the `Callee` (function candidates, method of a class chain, constructor) with `matches(MetaCallable)`, its declaration (`callee_decl` → `Decl`) and `#[ArrayShape]` resolution (`shape_of`, `subscript_classes`). |
 | `cleanup.rs` | Code Cleanup: removes unused imports, unnecessary semicolons (empty statements in statement lists, never a loop's empty body) and a redundant closing tag `?>` at the end of a pure PHP file. Used by Actions on Save. |
 | `complete.rs` | Completion from metadata and attributes (`complete`): expected arguments (`expectedArguments()`, `#[ExpectedValues]`, `override()` map keys), expected return values in comparisons, `#[ArrayShape]` keys; values inside a string without quotes. |
+| `context.rs` | Completion from the caret's context (`complete`, the fallback of `complete.rs`): a token scan of the text before the caret (strings, comments, heredocs, attributes and inline HTML skipped) finds the enclosing class, function and block, so it works while the file does not parse. Offers local variables, `$this` and statement or expression keywords in code, modifiers / member keywords and stubs of the methods to implement or override (`generate::targets`) in a class body, declarations at file level. The answer carries a `PhpContext` (`file`, `statement`, `expression`, `classBody`, `classMember`) the editor uses to drop the language server's items that do not fit. Offsets are bytes. |
 | `create.rs` | Create from usage (Alt+Enter on an unresolved name): "Create method / field / constant / enum case / function" as edits (another file's as a `WorkspaceEdit` with LSP positions) with the caret after the edit, parameters and return types inferred from the usage, bodies from the code template "PHP Implemented Method Body"; "Create class / interface / trait" as the `PhpCreateClass` action with the dialog's data. Each fix carries the `ExternalSymbol` the PHP stubs must not declare. |
 | `docblock.rs` | PHPDoc parser: summary/description, the standard tags (`@param`, `@return`, `@throws`, `@var`, `@property[-read\|-write]`, `@method`, `@deprecated`, `@see`, `@template`, `@extends`/`@implements`), static-analysis prefixes (`@phpstan-`/`@psalm-`) and Doctrine/Symfony style annotations (`@ORM\Column(type="string")`, `@Route("/x")`). |
 | `fuzzy.rs` | Fuzzy matcher for Go to Class / Go to Symbol: subsequence matching with bonuses for word starts, camel humps (`OrCo` -> `OrderController`) and consecutive runs. |

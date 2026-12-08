@@ -2152,13 +2152,17 @@ libraries.tsx, sourceRoots.tsx}`).
 - IPC (`app/ui/src/ipc/phpMeta.ts`, `commands/php_meta.rs`; offsets UTF-16):
   `php_inspect({ path, content? }) -> { start, end, severity, message, code, deprecated?,
   unnecessary?, fix?: { title, edits } }[]`, `php_complete({ path, offset, content? }) -> {
-  from, to, items: { label, insert, kind: value | constant | key | class, detail? }[] } |
-  null`, `php_language_places() -> { name, argument, method, language }[]`,
+  from, to, items: { label, insert, kind: value | constant | key | class | keyword | variable |
+  method, detail?, caret? }[], context?: file | statement | expression | classBody |
+  classMember } | null` (expected values, else completion from the caret's context:
+  `context` is set and `caret` places the caret inside `insert`), `php_language_places() -> { name, argument, method, language }[]`,
   `php_libraries() -> { name, path, exists }[]`, `php_library_list({ path }) -> { name, path,
   dir, open? }[]` (`open`: the `library://file/…` path), `php_source_roots({ overrides? }) ->
   { path, prefix, kind: source | test | none, origin: composer | user, overridden }[]`.
 - UI: the inspections publish as diagnostics source `php-inspections`; the completion source
-  sits next to the language server's; "External Libraries" is a Project view section
+  sits next to the language server's and, for an answer with a `context`, filters the
+  server's items through `registerCompletionItemFilter` (`features/lsp/completion.ts`: a
+  source that knows the position decides which server items fit; Forge owns the keywords); "External Libraries" is a Project view section
   (`registerProjectViewSection`), source roots decorate tree rows (`registerRowDecorator`) and
   add "Mark Directory as" to the Project view menu; Settings | Directories is a top-level page
   (`GROUP_ORDER` in `forge-plugin-api`). Browser mode: `mock/phpMetaMock.ts` over the demo

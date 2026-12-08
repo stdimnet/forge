@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { Text } from "@codemirror/state";
+import { EditorState, Text } from "@codemirror/state";
 import type { SourceRootEntry } from "@/ipc/phpMeta";
-import { mayComplete, toDiagnostics } from "./meta";
+import { EditorView } from "@codemirror/view";
+import { mayComplete, serverItemFits, toDiagnostics, toOptions, typesWord } from "./meta";
 import { markChange, upsertRoot } from "./sourceRoots";
 
 const composerRoot = (path: string, prefix: string, kind: "source" | "test" = "source"): SourceRootEntry => ({
@@ -21,6 +22,38 @@ describe("PHP metadata in the editor", () => {
     expect(mayComplete("Mailer::HTML | ")).toBe(true);
     expect(mayComplete("$total = 1")).toBe(false);
     expect(mayComplete("echo $name")).toBe(false);
+  });
+
+  it("asks for the caret's context while a plain word is typed", () => {
+    expect(typesWord("        ret")).toBe(true);
+    expect(typesWord("pub")).toBe(true);
+    expect(typesWord("    public fu")).toBe(true);
+    expect(typesWord("$x = ne")).toBe(true);
+    expect(typesWord("        ")).toBe(false);
+    expect(typesWord("$tot")).toBe(false);
+    expect(typesWord("$order->na")).toBe(false);
+    expect(typesWord("Order::PA")).toBe(false);
+    expect(typesWord("new \\App\\Mo")).toBe(false);
+    expect(typesWord("$x = 12")).toBe(false);
+  });
+
+  it("keeps the server's items that fit the context", () => {
+    const kinds = (context: Parameters<typeof serverItemFits>[0]) => ["keyword", "function", "class", "interface", "constant"].filter((kind) => serverItemFits(context)({ kind }));
+    expect(kinds("statement")).toEqual(["function", "class", "interface", "constant"]);
+    expect(kinds("file")).toEqual(["function", "class", "interface", "constant"]);
+    expect(kinds("classMember")).toEqual(["class", "interface"]);
+    expect(kinds("classBody")).toEqual([]);
+  });
+
+  it("inserts keywords and stubs with the caret where typing goes on", () => {
+    const view = new EditorView({ state: EditorState.create({ doc: "    i" }) });
+    const answer = { from: 4, to: 5, items: [{ label: "if", insert: "if ()", kind: "keyword" as const, caret: 4 }], context: "statement" as const };
+    const [option] = toOptions(answer, 5);
+    expect(option).toMatchObject({ label: "if", type: "keyword" });
+    (option.apply as (view: EditorView, c: typeof option, from: number, to: number) => void)(view, option, 4, 5);
+    expect(view.state.doc.toString()).toBe("    if ()");
+    expect(view.state.selection.main.head).toBe(8);
+    view.destroy();
   });
 
   it("turns problems into struck-through or greyed diagnostics", () => {

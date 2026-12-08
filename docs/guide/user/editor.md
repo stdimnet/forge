@@ -25,6 +25,9 @@ defaults with macOS in parentheses; the full list is in the
   that already occur in the document are offered as well, below the code completion items;
   this works in every file, even without a language server.
 - The list scrolls with the mouse wheel; `Up` / `Down` keep the selected item visible.
+- In PHP files it also works on an empty line: variables and keywords in code, modifiers
+  and methods to override in a class body, declarations at file level. See
+  [PHP](php.md#completion-from-the-carets-context).
 - `Enter` or `Tab` accepts. Functions are inserted with parentheses and the caret between
   them; snippet placeholders from the server can be filled in with `Tab`.
 - Brackets and quotes are closed automatically.
