@@ -97,6 +97,9 @@ const unwrapHighlight = StateField.define<DecorationSet>({
 });
 
 export function liveTemplatesExtension(path: string): Extension {
+  // CodeMirror tracks sources by identity: a source created per lookup counts as a new,
+  // pending one after every transaction, which re-queries all sources and rebuilds the popup.
+  const data = [{ autocomplete: completionSource(path) }];
   return [
     Prec.high(
       keymap.of([
@@ -105,7 +108,7 @@ export function liveTemplatesExtension(path: string): Extension {
         { key: "Enter", run: expandKey(path, "enter") },
       ]),
     ),
-    EditorState.languageData.of(() => [{ autocomplete: completionSource(path) }]),
+    EditorState.languageData.of(() => data),
     unwrapHighlight,
   ];
 }

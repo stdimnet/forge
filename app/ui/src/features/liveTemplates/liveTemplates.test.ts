@@ -130,4 +130,11 @@ describe("settings entries", () => {
     expect(filterItems(items, "new").map((i) => i.label)).toEqual(["thr"]);
     expect(filterItems(items, "")).toHaveLength(4);
   });
+
+  it("keeps one completion source per editor, so an open popup is not re-queried", () => {
+    const state = EditorState.create({ doc: "x", extensions: liveTemplatesExtension("a.php") });
+    const [first] = state.languageDataAt("autocomplete", 0);
+    expect(first).toBeTypeOf("function");
+    expect(state.languageDataAt("autocomplete", 0)[0]).toBe(first);
+  });
 });
