@@ -456,6 +456,30 @@ index answers alone.
 
 ![Hover from the index](../../screenshots/php-hover-index-fallback.png)
 
+## Completion from the caret's context
+
+php-lsp completes members (`$user->`), variables after `$` and names once you type them.
+On an empty line, or for a plain word, Forge adds what is valid where the caret is. Press
+`Ctrl+Space` (Basic Completion) on an empty line, or just start typing:
+
+| Where | Offered |
+| --- | --- |
+| Function or method body, at the start of a statement | the local variables and parameters (most recently used first), `$this` in non-static methods, and statement keywords: `return`, `if`, `foreach`, `for`, `while`, `switch`, `try`, `throw`, `echo`, …; `break` and `continue` inside loops, `else` / `elseif` after an `if` block, `catch` / `finally` after `try` |
+| Inside an expression (`$x = `, `foo(`, `return `) | variables, `$this`, and `new`, `fn`, `function`, `match`, `static`, `isset`, `empty`, `true`, `false`, `null`, `self`, `parent`, … |
+| Class body | the modifiers and member keywords that may still follow: `public`, `protected`, `private`, `function`, `static`, `const`, `abstract`, `final`, `readonly`, `use` (traits), `case` in enums; and the methods of parents and interfaces that can be implemented or overridden, inserted as a stub with the caret in its body (also after `public function `) |
+| File level | `namespace`, `use`, `class`, `interface`, `trait`, `enum`, `abstract`, `final`, `function`, `const`, next to the statement keywords |
+
+Typing a word filters the list; a variable is found without its `$` (`gre` offers
+`$greeting`). Keywords with parentheses put the caret between them (`if (|)`). Keywords the
+language server offers are limited to these lists, and in a class body only types are taken
+from it, so `function` is not buried under global functions. Live templates and, after
+`Ctrl+Space`, words of the document follow below. Nothing is offered inside strings,
+comments and outside `<?php … ?>`.
+
+![Completion in a method body](../../screenshots/php-context-completion.png)
+
+![Completion in a class body](../../screenshots/php-context-completion-class.png)
+
 ## Generate
 
 **Generate…** (`Alt+Insert`, macOS `Cmd+N`) in a PHP file opens a popup at the caret with

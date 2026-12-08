@@ -68,6 +68,29 @@ export default {
     await page.waitForSelector(".cm-tooltip-autocomplete");
     await page.waitForTimeout(400);
   },
+  // Basic Completion on an empty line: what the caret's context allows.
+  "php-context-completion": async (page) => {
+    await waitForServer(page);
+    const p = await textPoint(page, "return $this->hasMany(Order::class);", 0, 1);
+    await page.mouse.click(p.x + 20, p.y);
+    await page.keyboard.press("Home");
+    await page.keyboard.type("$relation = Order::class;");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Control+Space");
+    await page.waitForSelector(".cm-tooltip-autocomplete .kind-variable");
+    await page.waitForTimeout(400);
+  },
+  "php-context-completion-class": async (page) => {
+    await waitForServer(page);
+    const p = await textPoint(page, "protected $hidden", 0, 1);
+    await page.mouse.click(p.x + 20, p.y);
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Control+Space");
+    await page.waitForSelector(".cm-tooltip-autocomplete .kind-keyword");
+    await page.waitForTimeout(400);
+  },
   "lsp-parameter-info": async (page) => {
     await waitForServer(page);
     const p = await textPoint(page, "Order::class);", 0, 0.9);
