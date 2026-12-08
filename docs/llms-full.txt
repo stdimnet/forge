@@ -813,7 +813,6 @@ what is not there yet.
 | PHP intelligence | built-in PHP engine | the built-in language server php-lsp (Intelephense-compatible, premium features included, nothing to install), plus Forge's own PHP index for structure, search, hover and code generation. See [Language servers](docs/guide/user/language-servers.md#php-php-lsp). |
 | Other languages | plugins | language servers from a catalog of about 30, installed from Settings, see [Language servers](docs/guide/user/language-servers.md) |
 | Projects | `.idea/` folder | `.forge/` folder with TOML/JSON files; there is no project model to import |
-| Project tree | single click selects | single click **opens** files by default; switch off "Open files with single click" (Settings | Appearance & Behavior | Appearance) for PHPStorm's behaviour |
 | AI | AI Assistant subscription | bring your own provider (Anthropic, OpenAI-compatible, OpenRouter, Ollama, LM Studio, llama.cpp) or your installed Claude Code / Gemini CLI |
 | Plugins | Marketplace | built-in plugins grouped in packs (PHPForge, WebForge, LuaForge, JavaForge); no Marketplace yet |
 | Remote development | Gateway | built in: SSH connection, Forge uploads a small agent to the host |
@@ -1163,9 +1162,11 @@ older Forge versions still open; their tool windows start at their default place
 
 The Project tool window (`Alt+1`) shows the project folder as a tree.
 
-- **Single click opens** a file and expands a folder by default. To work like PHPStorm (single
-  click selects, double click opens), turn off Settings | Appearance & Behavior | Appearance |
-  Project View | **Open files with single click** (`projectView.openFilesWithSingleClick`).
+- **Single click selects**, **double click opens** a file or expands/collapses a folder, like
+  PHPStorm. A single click on a folder's arrow expands or collapses it. To open with a single
+  click instead, turn on **Open Files with Single Click** in the Options menu (⋮) or in
+  Settings | Appearance & Behavior | Appearance | Project View
+  (`projectView.openFilesWithSingleClick`).
 - **Keyboard**: `Up`/`Down` move the selection, `Right` expands, `Left` collapses or goes to
   the parent, `Home`/`End` jump to the first/last row, `Enter` or `F4` opens.
 - Files and folders ignored by Git (`.gitignore`, `.git/info/exclude`, the global excludes
@@ -1188,8 +1189,8 @@ they apply to every project.
 | Entry | What it does | Setting |
 | --- | --- | --- |
 | Behavior › Always Select Opened File | The tree follows the active editor (PHPStorm's "Autoscroll from Source"). With **Show Members** the member at the caret is selected as the caret moves. | `projectView.autoscrollFromSource` |
-| Behavior › Open Files with Single Click | A single click opens files and expands folders | `projectView.openFilesWithSingleClick` |
-| Appearance › Show Members | PHP, JavaScript, TypeScript and Lua files get an expand arrow and list their classes, functions, methods, properties and constants (from the same providers as the [Structure tool window](docs/guide/user/code-structure.md)). A click on a member opens the file at it. | `projectView.showMembers` |
+| Behavior › Open Files with Single Click | A single click opens files and expands folders (off: a double click does) | `projectView.openFilesWithSingleClick` |
+| Appearance › Show Members | PHP, JavaScript, TypeScript and Lua files get an expand arrow and list their classes, functions, methods, properties and constants (from the same providers as the [Structure tool window](docs/guide/user/code-structure.md)). A double click on a member (a single click with Open Files with Single Click) opens the file at it. | `projectView.showMembers` |
 | Appearance › Show Excluded Files | Excluded folders and files stay in the tree (orange); off hides them | `projectView.showExcludedFiles` |
 | Appearance › Compact Middle Packages | A folder that only contains one folder is shown as one row, e.g. `src/Acme/Shop` | `projectView.compactMiddlePackages` |
 | Appearance › File Nesting… | Opens the **File Nesting** dialog (below) | `projectView.fileNesting.enabled`, `projectView.fileNesting.rules` |
@@ -1256,13 +1257,20 @@ Right-click a file, a folder or the empty area below the tree:
 | Entry | What it does |
 | --- | --- |
 | New > File / Directory | Creates a file or folder in the selected folder (or the file's folder). The name may contain `/` to create nested folders, e.g. `app/Models/Order.php`. A new file opens in the editor. |
+| Cut (`Ctrl+X`), Copy (`Ctrl+C`) | Puts the selected files and folders (`Ctrl+click` selects several) on the clipboard, for Paste; other programs get their paths as text |
 | Copy Path/Reference > Absolute Path (`Ctrl+Shift+C`), Path From Project Root, File Name | Copies to the clipboard |
+| Paste (`Ctrl+V`) | Pastes into the selected folder (or the file's folder). A file or folder pasted where it came from opens the **Copy** dialog for the name of the duplicate; in another folder, copied entries are copied there (the **Copy** dialog, with the target folder filled in) and cut ones moved (the **Move** dialog; a PHP file that follows PSR-4 gets the namespace of its new folder). A PHP file with one class opens Copy Class when it is duplicated. |
 | Find in Files… | searches the folder (or the project), see [Find in Files](docs/guide/user/search-everywhere.md#find-in-files) |
+| Refactor > Move… (`F6`), Copy… (`F5`), Safe Delete… | Move, copy or safely delete the selected files and folders, see [Move, Copy, Safe Delete](docs/guide/user/php.md#move-copy-safe-delete-change-signature-and-make-static) |
 | Rename… | Renames the file or folder. Unsaved changes in open tabs are saved first and the tabs follow the new name, as do bookmarks, file type overrides, Recent Locations and TODO items. |
 | Delete… | Deletes after a confirmation; folders with all their content. This cannot be undone. Bookmarks and file type overrides of the deleted files are removed. |
 | Reload from Disk | Re-reads the folder |
 
 ![Project view context menu](docs/screenshots/file-menu-new-file.png)
+
+![Cut, Copy and Paste in the Project view context menu](docs/screenshots/file-menu-clipboard.png)
+
+![Pasting a file into its own folder: the Copy dialog asks for the new name](docs/screenshots/project-paste-duplicate.png)
 
 ## Editor tabs
 
@@ -6860,7 +6868,7 @@ More: [Editor](docs/guide/user/editor.md#editing-actions)
 
 **Shortcut:** `Ctrl+X`, `Shift+Delete` · macOS `Cmd+X` · action id `$Cut`
 
-Cuts the selection, or the whole line when nothing is selected.
+Cuts the selection, or the whole line when nothing is selected. In the Project view: the selected files and folders, to move them with Paste.
 
 **Menu:** Edit | Cut
 
@@ -6870,7 +6878,7 @@ More: [Editor](docs/guide/user/editor.md#editing-actions)
 
 **Shortcut:** `Ctrl+C`, `Ctrl+Insert` · macOS `Cmd+C` · action id `$Copy`
 
-Copies the selection, or the whole line when nothing is selected.
+Copies the selection, or the whole line when nothing is selected. In the Project view: the selected files and folders.
 
 **Menu:** Edit | Copy
 
@@ -6880,7 +6888,7 @@ More: [Editor](docs/guide/user/editor.md#editing-actions)
 
 **Shortcut:** `Ctrl+V`, `Shift+Insert` · macOS `Cmd+V` · action id `$Paste`
 
-Pastes from the clipboard.
+Pastes from the clipboard. In the Project view: pastes the cut or copied files and folders into the selected folder (into their own folder: a duplicate with a new name).
 
 **Menu:** Edit | Paste
 
@@ -8222,8 +8230,8 @@ and references of PHP classes.
 
 **Shortcut:** `F5` · macOS `F5` · action id `CopyElement`
 
-Copies the PHP class at the caret under a new name (Copy Class), or the selected file or folder
-in the Project view.
+Copies the PHP class at the caret under a new name (Copy Class), or the selected files and
+folders in the Project view.
 
 **Menu:** Refactor | Copy File…
 
@@ -9486,6 +9494,10 @@ dialog, with the same tree as PHPStorm:
 - **Reset** (top right) throws away the unapplied changes of the page; **Restore Defaults**
   sets every option of the page to its default (Apply or OK stores it).
 - In the desktop app the dialog is its own window; its size and position are remembered.
+  While it is open, the project window takes no input and focusing it brings the dialog back
+  to the front. In a Wayland session (Hyprland, Sway, GNOME, KDE Plasma, …) the desktop keeps
+  the dialog above the project window instead, and the mouse pointer stays where it is when
+  it leaves the dialog or the dialog closes.
 
 ![Search in settings](docs/screenshots/settings-search.png)
 
@@ -9648,7 +9660,7 @@ contrast and draw borders and strong focus rings; see [Accessibility](docs/guide
 | Main menu (Hamburger menu, Merged with main toolbar, Show in separate toolbar) — see [Main menu](docs/guide/user/workbench.md#main-menu) | `appearance.mainMenu` | Hamburger menu |
 | Window controls | `appearance.windowControls` | Match the system |
 | Show tool window bars | `appearance.showToolWindowBars` | on |
-| Open files with single click (Project view) | `projectView.openFilesWithSingleClick` | on |
+| Open files with single click (Project view) | `projectView.openFilesWithSingleClick` | off |
 | Always select opened file (Project view) | `projectView.autoscrollFromSource` | off |
 | Autoscroll to source / from source (Structure view) | `structureView.autoscrollToSource`, `structureView.autoscrollFromSource` | on |
 
@@ -10407,7 +10419,8 @@ conflicts (a class that already exists, a call that cannot be updated).
   updated (**Search for references**).
 - **Copy** (`F5`) on a class: **Copy Class** creates a copy with a new name in a namespace and
   directory of your choice; the class's references to itself are renamed and the copy imports
-  what it used from its old namespace. In the Project view `F5` copies files and folders.
+  what it used from its old namespace. In the Project view `F5` copies the selected files and
+  folders; `Ctrl+C` and `Ctrl+V` copy them too, `Ctrl+X` and `Ctrl+V` move them.
 - **Safe Delete** (`Alt+Delete`) on a class, interface, trait, enum, method, property, constant,
   enum case, function or parameter (or files and folders in the Project view) asks first
   (**Search in comments and strings**), then searches for usages. Without usages the element is
@@ -23746,14 +23759,14 @@ Undo, clipboard, find and replace, selection and line editing. Open it with ☰ 
 | --- | --- | --- | --- | --- |
 | Undo | `Ctrl+Z`, `Alt+Backspace` | `Cmd+Z` | yes | Undoes the last edit in the editor. [More](docs/guide/user/editor.md#editing-actions) |
 | Redo | `Ctrl+Shift+Z`, `Alt+Shift+Backspace` | `Cmd+Shift+Z` | yes | Redoes the last undone edit. [More](docs/guide/user/editor.md#editing-actions) |
-| Cut | `Ctrl+X`, `Shift+Delete` | `Cmd+X` | yes | Cuts the selection, or the whole line when nothing is selected. [More](docs/guide/user/editor.md#editing-actions) |
-| Copy | `Ctrl+C`, `Ctrl+Insert` | `Cmd+C` | yes | Copies the selection, or the whole line when nothing is selected. [More](docs/guide/user/editor.md#editing-actions) |
+| Cut | `Ctrl+X`, `Shift+Delete` | `Cmd+X` | yes | Cuts the selection, or the whole line when nothing is selected; in the Project view the selected files. [More](docs/guide/user/editor.md#editing-actions) |
+| Copy | `Ctrl+C`, `Ctrl+Insert` | `Cmd+C` | yes | Copies the selection, or the whole line when nothing is selected; in the Project view the selected files. [More](docs/guide/user/editor.md#editing-actions) |
 | **Copy Path/Reference** | | | | submenu |
 | Copy Path/Reference › Absolute Path | `Ctrl+Shift+C` | `Cmd+Shift+C` | yes | Copies the absolute path of the current file. [More](docs/guide/user/editor.md#editing-actions) |
 | Copy Path/Reference › File Name | — | — | not yet | Not available yet; the entry is disabled. |
 | Copy Path/Reference › Path From Content Root | — | — | not yet | Not available yet; the entry is disabled. |
 | Copy Path/Reference › Reference | `Ctrl+Alt+Shift+C` | `Cmd+Alt+Shift+C` | yes | Copies a reference to the caret position (`path:line`). [More](docs/guide/user/editor.md#editing-actions) |
-| Paste | `Ctrl+V`, `Shift+Insert` | `Cmd+V` | yes | Pastes from the clipboard. [More](docs/guide/user/editor.md#editing-actions) |
+| Paste | `Ctrl+V`, `Shift+Insert` | `Cmd+V` | yes | Pastes from the clipboard; in the Project view the cut or copied files. [More](docs/guide/user/editor.md#editing-actions) |
 | **Paste Special** | | | | submenu |
 | Paste Special › Paste from History… | `Ctrl+Shift+V` | `Cmd+Shift+V` | yes | Pastes one of the texts copied or cut in this session. [More](docs/guide/user/editor.md#paste-from-history) |
 | Paste Special › Paste as Plain Text | `Ctrl+Alt+Shift+V` | `Cmd+Alt+Shift+V` | yes | Pastes the clipboard as plain text. [More](docs/guide/user/editor.md#editing-actions) |
@@ -24332,7 +24345,7 @@ Page id `appearance`.
 | `workbench.layouts` | objects (unique `name`) | `[]` | user | — | Layouts — Tool window layouts saved with Window \| Layouts \| Save Current Layout as New…; each entry has a name and the layout as JSON. |
 | `appearance.navigationBar.location` | enum: `top`, `statusBar`, `hidden` | `top` | user | Navigation Bar | Navigation bar — Where the navigation bar (project, folders, file and members at the caret) is shown: Top: above the editor, with the path in the status bar too. In status bar: only in the status bar. Don't show: Jump to Navigation Bar (Alt+Home) shows it as a popup. View \| Appearance \| Navigation Bar. |
 | `appearance.navigationBar.showMembers` | bool | `true` | user | Navigation Bar | Show members in the navigation bar — Add the class and function at the caret after the file name. View \| Appearance \| Members in Navigation Bar. |
-| `projectView.openFilesWithSingleClick` | bool | `true` | user | Project View | Open files with single click — In the Project tool window a single click opens files and expands folders. Turn it off to select with a single click and open with a double click, like PHPStorm. |
+| `projectView.openFilesWithSingleClick` | bool | `false` | user | Project View | Open files with single click — In the Project tool window a single click opens files and expands folders. Turn it off to select with a single click and open with a double click, like PHPStorm. |
 | `projectView.autoscrollFromSource` | bool | `false` | user | Project View | Always select opened file — The Project tool window selects the file of the active editor whenever you switch editors (PHPStorm's Autoscroll from Source). Also in the tool window's Options menu. |
 | `projectView.showExcludedFiles` | bool | `true` | user | Project View | Show excluded files — The Project tool window lists excluded folders and files (orange) instead of hiding them. Options menu (⋮) › Show Excluded Files. |
 | `projectView.showMembers` | bool | `false` | user | Project View | Show members — PHP, JavaScript, TypeScript and Lua files expand to their classes, functions, methods and properties; a click on a member opens it. Options menu (⋮) › Show Members. |
@@ -29157,7 +29170,7 @@ key = "projectView.openFilesWithSingleClick"
 title = "Open files with single click"
 description = "Shown under the option."
 type = "bool"            # bool | int | number | string | enum | path | list
-default = true
+default = false
 group = "appearance"     # settings page id
 section = "Project View" # optional heading on the page
 order = 40
@@ -29912,7 +29925,7 @@ Pushing a version tag (`git tag v0.2.0 && git push origin v0.2.0`) runs
    sends the `forge-release` event to `stdimnet/forge-dist`, which rebuilds the apt repository
    and pushes the new version of the AUR package `forge-ide-bin`.
 
-Forge's updater reads `https://github.com/Reeperk/Forge/releases/latest/download/latest.json`,
+Forge's updater reads `https://github.com/stdimnet/forge/releases/latest/download/latest.json`,
 so a published (not draft, not pre-release) release is what stable users get offered.
 
 Linux build jobs (remote agents, Linux bundles) run on the project's self-hosted runner
@@ -30117,8 +30130,8 @@ Settings | Appearance & Behavior | System Settings | Updates. The logic is in
 
 | Setting | Feeds read | Offered |
 | --- | --- | --- |
-| `updates.channel = stable` (default) | `https://github.com/Reeperk/Forge/releases/latest/download/latest.json` | stable releases only |
-| `updates.channel = beta` | `https://github.com/Reeperk/Forge/releases/download/beta/latest-beta.json`, then the stable feed | the newer of both, so a stable `0.3.0` replaces `0.3.0-beta.2` |
+| `updates.channel = stable` (default) | `https://github.com/stdimnet/forge/releases/latest/download/latest.json` | stable releases only |
+| `updates.channel = beta` | `https://github.com/stdimnet/forge/releases/download/beta/latest-beta.json`, then the stable feed | the newer of both, so a stable `0.3.0` replaces `0.3.0-beta.2` |
 | `updates.endpoint` set | that URL only (release builds require `https`) | as the channel allows |
 
 The beta feed needs a fixed URL, so it lives on a long-lived release tagged `beta`. Create it
@@ -30476,7 +30489,7 @@ Source: docs/guide/developer/git-workflow.md
 
 # Git workflow
 
-- Repository: <https://github.com/Reeperk/Forge>, default branch `main`.
+- Repository: <https://github.com/stdimnet/forge>, default branch `main`.
 - **Branch names** describe the work: `feat/…`, `fix/…`, `docs/…`, `chore/…`
   (`feat/laravel-plugin`, `fix/tree-double-click`, `docs/user-and-developer-guide`).
 - **Small commits** with imperative English subjects: "Add routes tool window",
@@ -35857,8 +35870,8 @@ feeds (`check_endpoint`; plain `http` only from `localhost`) of at most `MAX_FEE
 pub use feed::{check, client, fetch_feed, pick_feed, CheckOutcome, CheckRequest, Feed, FeedPlatform, UpdateOffer};
 pub use meter::SpeedMeter;
 pub use policy::{evaluate, plan, Channel, CheckPlan, PlanInput, Postponed, SkipReason, UpdateState, Verdict};
-pub const DEFAULT_ENDPOINT: &str; // https://github.com/Reeperk/Forge/releases/latest/download/latest.json
-pub const BETA_ENDPOINT: &str;    // https://github.com/Reeperk/Forge/releases/download/beta/latest-beta.json
+pub const DEFAULT_ENDPOINT: &str; // https://github.com/stdimnet/forge/releases/latest/download/latest.json
+pub const BETA_ENDPOINT: &str;    // https://github.com/stdimnet/forge/releases/download/beta/latest-beta.json
 pub const CHECK_INTERVAL_SECS: u64; // one day
 pub fn parse_version(text: &str) -> Result<semver::Version> { … }
 pub fn format_size(bytes: u64) -> String { … }
@@ -36221,7 +36234,9 @@ Source: docs/guide/developer/crates/forge-window.md
 Window chrome for Forge's own (undecorated) windows.
 
 - `desktop`: which OS and desktop environment Forge runs on, read from the target OS and
-  environment variables (`XDG_CURRENT_DESKTOP`, `DESKTOP_SESSION`, …).
+  environment variables (`XDG_CURRENT_DESKTOP`, `DESKTOP_SESSION`, …), and whether Forge may
+  activate its own windows (`may_activate_windows`: not in a Wayland session, where
+  compositors such as Hyprland move the mouse pointer into an activated window).
 - `chrome`: the title bar style and button layout for the setting
   `appearance.windowControls` (`auto | windows | macos | gnome | kde | linux | native`),
   including GNOME's `button-layout` and KDE's `kwinrc` button order.
@@ -36261,7 +36276,7 @@ WebAssembly.
 
 ```rust
 pub use chrome::{…};
-pub use desktop::{detect_desktop, Desktop, Os};
+pub use desktop::{detect_desktop, may_activate_windows, Desktop, Os};
 pub use geometry::{place_dialog, DialogStates, Rect, Size};
 pub use light_edit::{LightEditFile, LightEditSnapshot, LightEditTabs, LIGHT_EDIT_ID};
 pub use prewarm::{Activation, Booted, ParkedDialogs};
