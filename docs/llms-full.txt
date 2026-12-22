@@ -17892,6 +17892,10 @@ blocked even if a plugin or the UI tries to start them:
 | Deployment: automatic upload on save | off (the servers and the option come from the project's own files) |
 | SSH session to a deployment server (Tools \| Start SSH Session…) | asks first: the server comes from the project's files; your own SSH configurations connect without asking |
 
+Forge does not stay in the folder it was started from (`cd shop && forge .`): once the paths
+of the command line are resolved, it works in your home folder, so a tool it asks for its
+version is not started inside the project.
+
 What still works: the editor, the Project view, search, the PHP and Lua indexes, Go to
 Declaration, completion from the built-in analysis, language servers installed outside the
 project (for example a server from npm or Forge's own install), Local History, your global
@@ -22065,6 +22069,9 @@ folders selected in the Project view, or on the file in the editor:
 
 Folders are transferred with everything in them. Files and folders matching "Exclude items by
 name" (`.git`, `.idea`, `.DS_Store`, `.forge`, … by default) and excluded paths are skipped.
+So is a file on the server whose name contains `\` (or, on Windows, `:`): Forge reads `\` as a
+path separator, and a server could otherwise name a file `.git\config` to have it downloaded
+into the excluded `.git` folder. Such files are not listed, downloaded or deleted.
 
 ![Deployment in the Project view](docs/screenshots/deployment-upload-menu.png)
 
@@ -31955,6 +31962,9 @@ With `client` (the default):
 - `fs::ServerFs`: `stat`, `list`, `read`, `write`, `mkdir`, `remove_file`, `remove_dir`,
   `rename`, `set_modified`, `describe`, `invalidate` (forget cached listings), plus
   `mkdir_all` / `remove_all`; paths are relative to the server's root path.
+- Names from a server are data of the server: every `list` drops names that are not one
+  path segment (`mapping::is_plain_name`: no `/`, `\`, NUL, on Windows no `:`), and
+  `LocalFolder` and `temp_path` build local paths from plain segments only.
 - `local::LocalFolder` (local servers and the project side of every transfer),
   `ftp::FtpFs` (suppaftp, MIT OR Apache-2.0; FTPS is explicit TLS with rustls and
   `webpki-roots`; `MLSD` with a `LIST` fallback, `MFMT` for timestamps, a listing cache per

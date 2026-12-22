@@ -96,6 +96,10 @@ blocked even if a plugin or the UI tries to start them:
 | Deployment: automatic upload on save | off (the servers and the option come from the project's own files) |
 | SSH session to a deployment server (Tools \| Start SSH Session…) | asks first: the server comes from the project's files; your own SSH configurations connect without asking |
 
+Forge does not stay in the folder it was started from (`cd shop && forge .`): once the paths
+of the command line are resolved, it works in your home folder, so a tool it asks for its
+version is not started inside the project.
+
 What still works: the editor, the Project view, search, the PHP and Lua indexes, Go to
 Declaration, completion from the built-in analysis, language servers installed outside the
 project (for example a server from npm or Forge's own install), Local History, your global

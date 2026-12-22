@@ -831,7 +831,9 @@ or without Git, for local and remote projects.
   `main`. `startup::begin` (called from `setup`) opens the splash unless `appearance.showSplash`
   is off and runs the loading steps on the `forge-startup` thread: keymap, plugin listeners and
   servers, the CLI / `forge://` / last project (`system.reopenLastProject`) with framework
-  detection, language server registration, file watcher, data sources, Docker, the update
+  detection (after the paths of the command line are resolved, the process leaves the folder
+  it was started in for the home folder, `leave_launch_folder`: a program started without a
+  folder of its own must not run in the project), language server registration, file watcher, data sources, Docker, the update
   check. Then it creates `main` hidden; the UI calls `startup_workbench_ready` after its first
   render, Rust shows `main` and closes the splash (after 20 s it shows `main` anyway). Closing
   the splash early quits Forge. Open requests (second launch, `forge://` links) are queued
