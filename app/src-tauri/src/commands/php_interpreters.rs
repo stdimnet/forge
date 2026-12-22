@@ -275,17 +275,23 @@ impl Prepared {
     }
 }
 
-/// Run PHP with `args` through the interpreter and collect its output.
-fn run_php(
+/// The command line that asks the interpreter about itself (`php -v`, `php -i`). In Safe
+/// Mode it is not asked in the project's folder: a `php` on the `PATH` may be a version
+/// manager's shim, which reads that folder's `.tool-versions` to learn which program it
+/// stands for.
+fn php_probe(
     prepared: &Prepared,
     backend: &dyn Backend,
     args: &[&str],
-    timeout: Duration,
     safe_mode: bool,
-) -> Result<(Option<i32>, String, String)> {
+) -> Result<CommandLine> {
     let mut cmd = CommandLine::new("php").args(args.iter().copied());
-    cmd.cwd = PathBuf::from(&prepared.ctx.root);
-    let cmd = prepared.wrap(Program::Php, &cmd)?;
+    cmd.cwd = probe_dir(prepared, backend, safe_mode);
+    let mut cmd = prepared.wrap(Program::Php, &cmd)?;
+    if safe_mode {
+        // The launcher of an interpreter elsewhere (`wsl.exe`, `ssh`) starts there too.
+        cmd.cwd = probe_dir(prepared, backend, safe_mode);
+    }
     // A PHP inside the project, or a Docker Compose service built from its files.
     if safe_mode
         && (cmd.args.iter().any(|a| a == "compose")
@@ -295,9 +301,31 @@ fn run_php(
             "Running this interpreter",
         )));
     }
+    Ok(cmd)
+}
+
+/// Run PHP with `args` through the interpreter and collect its output.
+fn run_php(
+    prepared: &Prepared,
+    backend: &dyn Backend,
+    args: &[&str],
+    timeout: Duration,
+    safe_mode: bool,
+) -> Result<(Option<i32>, String, String)> {
+    let cmd = php_probe(prepared, backend, args, safe_mode)?;
     let out = capture(backend, &cmd, "", timeout)
         .map_err(|e| ForgeError::Other(format!("Cannot run {}: {e}", cmd.program)))?;
     Ok((out.code, out.stdout, out.stderr))
+}
+
+/// The folder an interpreter is asked about itself in: the project's, outside of it in
+/// Safe Mode.
+fn probe_dir(prepared: &Prepared, backend: &dyn Backend, safe_mode: bool) -> PathBuf {
+    if safe_mode {
+        crate::state::neutral_dir(backend.info())
+    } else {
+        PathBuf::from(&prepared.ctx.root)
+    }
 }
 
 /// Local PHP executables with their versions (none for remote projects: their host is
@@ -434,4 +462,39 @@ pub async fn php_interpreter_wsl_distributions() -> Result<Vec<String>> {
         Ok(probe::parse_wsl_list(&out.stdout))
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn safe_mode_asks_php_outside_the_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = forge_core::paths::canonicalize(dir.path())
+            .unwrap()
+            .join("shop");
+        std::fs::create_dir_all(&root).unwrap();
+        let state = AppState::for_tests(dir.path().join("trusted-projects.toml"));
+        state.set_workspace(forge_core::Workspace::open(&root).unwrap());
+        assert!(state.safe_mode.is_on());
+        let backend = state.backend().unwrap();
+        let local = |path: &str| PhpInterpreter {
+            id: "php".into(),
+            path: path.into(),
+            ..PhpInterpreter::default()
+        };
+        let prepared = prepare(&state, backend.as_ref(), local("/usr/bin/php"));
+        let cmd = php_probe(&prepared, backend.as_ref(), &["-v"], true).unwrap();
+        assert_eq!(cmd.program, "/usr/bin/php");
+        assert!(!forge_core::paths::is_within(&root, &cmd.cwd), "{cmd:?}");
+        // A PHP of the project is not asked at all.
+        let own = root.join("bin/php").to_string_lossy().into_owned();
+        let prepared = prepare(&state, backend.as_ref(), local(&own));
+        assert!(php_probe(&prepared, backend.as_ref(), &["-v"], true).is_err());
+        // A trusted project's interpreter is asked in the project as before.
+        let prepared = prepare(&state, backend.as_ref(), local("/usr/bin/php"));
+        let cmd = php_probe(&prepared, backend.as_ref(), &["-v"], false).unwrap();
+        assert_eq!(cmd.cwd, root);
+    }
 }
