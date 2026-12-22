@@ -513,7 +513,7 @@ fn godot_version(state: &AppState, path: &str) -> Option<executable::GodotVersio
     }
     let backend = state.backend().ok()?;
     let mut cmd = CommandLine::new(path.to_string()).args(vec!["--version".to_string()]);
-    cmd.cwd = forge_trust::neutral_dir();
+    cmd.cwd = crate::state::neutral_dir(backend.info());
     let v = forge_backend::process_io::capture(backend.as_ref(), &cmd, "", Duration::from_secs(15))
         .ok()
         .and_then(|out| executable::parse_version(&out.stdout));

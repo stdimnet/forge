@@ -481,9 +481,7 @@ pub async fn dotnet_templates(app: AppHandle) -> Result<TemplatesPayload> {
         let backend = state.backend()?;
         let ctx = base_context(&state);
         let mut cmd = to_command_line(cmdline::template_list_command(&ctx), &backend.info().root);
-        if is_local(&state) {
-            cmd.cwd = forge_trust::neutral_dir();
-        }
+        cmd.cwd = state.neutral_dir();
         let fallback = |error: String| TemplatesPayload {
             templates: common_templates(),
             from_sdk: false,

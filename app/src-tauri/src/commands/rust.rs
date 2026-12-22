@@ -244,7 +244,7 @@ pub fn rust_install_command(
     let mut cmd = CommandLine::new(c.program).args(c.args);
     // A folder of the user's own: rustup's proxies follow a `rust-toolchain.toml` of the
     // folder they start in or of one above it, and `/tmp` is everybody's.
-    cmd.cwd = forge_trust::neutral_dir();
+    cmd.cwd = state.neutral_dir();
     Ok(cmd)
 }
 
@@ -654,7 +654,7 @@ pub async fn rust_format(
             &extra,
         ));
         cmd.cwd = if safe_mode {
-            forge_trust::neutral_dir()
+            crate::state::neutral_dir(backend.info())
         } else {
             root
         };

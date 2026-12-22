@@ -284,7 +284,7 @@ pub(crate) fn record(
             } else {
                 let mut cmd = CommandLine::new(setup.perf.clone())
                     .args(perf::script_args(&path_string(&setup.file)));
-                cmd.cwd = forge_trust::neutral_dir();
+                cmd.cwd = crate::state::neutral_dir(backend.info());
                 capture(backend, &cmd, "", PERF_SCRIPT_TIMEOUT)
                     .map_err(|e| e.to_string())
                     .and_then(|out| match out.code {

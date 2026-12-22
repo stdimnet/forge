@@ -226,9 +226,11 @@ pub(crate) fn through_serving(
 
 /// `python <args>` through the interpreter; refused in Safe Mode for an interpreter inside
 /// the project (a project `.venv` runs the project's `.pth` files and `sitecustomize`) or a
-/// Docker Compose service built from it. In Safe Mode a local interpreter does not start
-/// in the project's folder either: `python -c "import debugpy"` would import the project's
-/// `debugpy.py`.
+/// Docker Compose service built from it. In Safe Mode no interpreter starts in the
+/// project's folder either: `python -c "import debugpy"` would import the project's
+/// `debugpy.py`. That holds for a remote project, and for an interpreter in WSL or behind
+/// SSH, whose launcher (`wsl.exe`, `ssh`) starts outside the project too: WSL begins in
+/// the folder `wsl.exe` was started in.
 pub(crate) fn python_command(
     state: &AppState,
     backend: &dyn Backend,
@@ -237,10 +239,17 @@ pub(crate) fn python_command(
 ) -> Result<CommandLine> {
     let mut cmd = CommandLine::new("python").args(args.iter().copied());
     cmd.env.insert("PYTHONIOENCODING".into(), "utf-8".into());
-    if state.safe_mode.is_on() && !interp.kind.is_remote() && backend.info().is_local() {
-        cmd.cwd = forge_trust::neutral_dir();
+    let neutral = state
+        .safe_mode
+        .is_on()
+        .then(|| crate::state::neutral_dir(backend.info()));
+    if let Some(dir) = &neutral {
+        cmd.cwd = dir.clone();
     }
-    let (cmd, _) = through(state, backend, interp, None, cmd)?;
+    let (mut cmd, _) = through(state, backend, interp, None, cmd)?;
+    if let Some(dir) = neutral {
+        cmd.cwd = dir;
+    }
     if state.safe_mode.is_on()
         && (cmd.args.iter().any(|a| a == "compose")
             || forge_trust::runs_project_program(&backend.info().root, &cmd.program, &cmd.args))
@@ -1001,6 +1010,18 @@ mod tests {
         // An interpreter of the project is still refused.
         let venv = PythonInterpreter::local(&root.join(".venv/bin/python").to_string_lossy());
         assert!(python_command(&state, backend.as_ref(), &venv, &probe).is_err());
+        // WSL begins in the folder `wsl.exe` starts in: that is not the project either,
+        // and nothing sends it there.
+        let wsl = PythonInterpreter {
+            kind: EnvKind::Wsl,
+            path: "/usr/bin/python3".into(),
+            distribution: "Ubuntu".into(),
+            ..PythonInterpreter::default()
+        };
+        let cmd = python_command(&state, backend.as_ref(), &wsl, &probe).unwrap();
+        assert_eq!(cmd.program, "wsl.exe");
+        assert!(!forge_core::paths::is_within(&root, &cmd.cwd), "{cmd:?}");
+        assert!(!cmd.args.iter().any(|a| a == "--cd"), "{cmd:?}");
         // A trusted project's interpreter starts in the project as before.
         let mut store = forge_trust::TrustStore::default();
         store.trust(&forge_trust::local_key(&root)).unwrap();

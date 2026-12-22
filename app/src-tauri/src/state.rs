@@ -333,6 +333,15 @@ impl AppState {
             .ok_or_else(ForgeError::no_project)
     }
 
+    /// The folder a program starts in when it must not start in the project: see
+    /// [`neutral_dir`].
+    pub fn neutral_dir(&self) -> PathBuf {
+        match self.project_info() {
+            Some(info) => neutral_dir(&info),
+            None => forge_trust::neutral_dir(),
+        }
+    }
+
     /// What the open project is, if one is open.
     pub fn project_info(&self) -> Option<BackendInfo> {
         self.backend
@@ -434,6 +443,18 @@ impl AppState {
 
 /// Whether a project opens in Safe Mode: it is not trusted, or it is the host's project of
 /// a Code With Me session (always).
+/// The folder a program starts in when it must not start in the project (a probe of an
+/// untrusted project, an installation): [`forge_trust::neutral_dir`] on this machine. A
+/// remote project's programs run where it lives, and the one folder that surely exists
+/// there and that only its administrator writes to is `/`.
+pub fn neutral_dir(info: &BackendInfo) -> PathBuf {
+    if info.is_local() {
+        forge_trust::neutral_dir()
+    } else {
+        PathBuf::from("/")
+    }
+}
+
 pub fn needs_safe_mode(info: &BackendInfo, store: &forge_trust::TrustStore) -> bool {
     info.collab.is_some() || !store.is_trusted(&trust_key(info))
 }
@@ -474,6 +495,22 @@ mod tests {
                 label: "Robert (workstation)".into(),
             }),
         }
+    }
+
+    #[test]
+    fn a_remote_project_has_its_neutral_folder_where_it_lives() {
+        let mut info = BackendInfo {
+            name: "shop".into(),
+            root: PathBuf::from("/home/me/shop"),
+            remote: None,
+            collab: None,
+        };
+        let here = neutral_dir(&info);
+        assert_eq!(here, forge_trust::neutral_dir());
+        assert!(!forge_core::paths::is_within(&info.root, &here));
+        // The cache folder of this machine does not exist on the host.
+        info.remote = Some(forge_backend::RemoteHost::ssh("example.test", 22, "me"));
+        assert_eq!(neutral_dir(&info), PathBuf::from("/"));
     }
 
     #[test]
