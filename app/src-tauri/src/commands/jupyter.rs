@@ -277,7 +277,9 @@ async fn start(
         .unwrap_or_else(std::env::temp_dir)
         .join("forge")
         .join("jupyter")
-        .join(format!("kernel-{key}.json"));
+        // Not the key: the file's name is in the kernel's command line, which every user
+        // of the machine can list, and the key signs the code the kernel runs.
+        .join(format!("kernel-{}.json", new_key()));
     write_connection_file(&file, &info).map_err(err)?;
     let mut cmd = CommandLine::new(interp.python()).args([
         "-m".to_string(),
