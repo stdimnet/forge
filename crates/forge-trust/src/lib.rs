@@ -31,10 +31,20 @@ const REMOTE: &str = "ssh://";
 /// Catalog language servers that run project code even when the server itself is installed
 /// outside the project: ESLint and Tailwind CSS load JavaScript config files, rust-analyzer
 /// runs build scripts and proc macros, and the Ruby, Java, Kotlin and C# servers run the
-/// project's Bundler, Gradle, Maven or MSBuild files.
+/// project's Bundler, Gradle, Maven or MSBuild files. The TypeScript servers (and Vue's and
+/// Astro's, which sit on them) run the TypeScript of the project's `node_modules`, Svelte's
+/// imports `svelte.config.js`, Twiggy runs the project's `bin/console` and ZLS its
+/// `build.zig`.
 pub const SERVERS_RUNNING_PROJECT_CODE: &[&str] = &[
     "vscode-eslint-language-server",
     "tailwindcss-language-server",
+    "typescript-language-server",
+    "vtsls",
+    "vue-language-server",
+    "astro-ls",
+    "svelteserver",
+    "twiggy-language-server",
+    "zls",
     "rust-analyzer",
     "ruby-lsp",
     "jdtls",
@@ -704,6 +714,7 @@ mod tests {
             &["/opt/x/server.js".into()]
         ));
         assert!(server_runs_project_code("rust-analyzer"));
+        assert!(server_runs_project_code("typescript-language-server"));
     }
 
     #[test]
