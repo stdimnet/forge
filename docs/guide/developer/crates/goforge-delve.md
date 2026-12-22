@@ -14,7 +14,8 @@ tags: [crate, rust, pack, go, debug, dap]
 - `DelveAdapter` implements `DebugAdapterDescriptor` for the adapter type `go`: each session
   starts `dlv dap --listen=127.0.0.1:<port>` in the package's folder (Delve runs `go build`
   there) with the project's environment and the SDK's `bin` first on the `PATH`, and connects
-  to it. The built program goes to `<temp>/forge-delve`, never into the project.
+  to it. The built program goes to `<cache dir>/forge/tmp/forge-delve`
+  (`forge_core::paths::private_temp_dir`), never into the project or the shared temp folder.
 - Requests: `launch` with `mode: debug` (Go Build), `mode: test` (Go Test), `mode: core`
   (core dumps); `attach` with `mode: local` (Attach to Process) and `mode: remote` (a running
   `dlv --headless --accept-multiclient` server, Go Remote configurations, `substitutePath`).

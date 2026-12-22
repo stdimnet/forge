@@ -36,9 +36,16 @@ The logic behind [Project trust and Safe Mode](../../user/project-trust.md):
   project files (`SERVERS_RUNNING_PROJECT_CODE`; DotNetForge adds `roslyn` and `fsautocomplete`, which load MSBuild projects).
   A path below `/proc` or `/dev/fd` always counts as the project's (`/proc/self/cwd/tool` names
   another file in the process that starts in the project folder).
+- `safe_server_args(id, command, args)`: the arguments a server starts with in Safe Mode
+  when they differ: clangd loses `--query-driver` (the compilers it would run take a
+  `-specs` file from the project's `.clangd`). `SAFE_SERVER_ENV` is set for every server
+  then: Windows' switch that keeps `cmd.exe` and Node.js from looking for programs in the
+  folder the server starts in, the project's.
 - `neutral_dir()`: an empty folder in Forge's cache to start the user's own tools in for an
   untrusted project (`python -c "import debugpy"`, rustup's proxies), which read files of the
-  folder they start in. `SafeMode::flag()` shares the switch with `forge_core::Settings`
+  folder they start in. The app's `state::neutral_dir(&BackendInfo)` is the one to call from
+  a command: for a remote project it answers `/`, the folder that exists on the host.
+  `SafeMode::flag()` shares the switch with `forge_core::Settings`
   (`follow_safe_mode`), so an untrusted project's settings name no program.
 - `ssh_session_needs_confirmation(safe_mode, SshTarget)`: an SSH terminal session to a
   deployment server (`SshTarget::ProjectServer`, defined in the project's files) needs the

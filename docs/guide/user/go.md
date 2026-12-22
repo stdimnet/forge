@@ -154,7 +154,7 @@ missing, Forge offers to install it with your Go toolchain.
 ![A Delve session stopped in report.Total](../../screenshots/go-debug.png)
 
 - Go Build sessions use Delve's `debug` mode, Go Test sessions its `test` mode for one
-  package (fuzz tests run their seed corpus). The program is built into the system temp
+  package (fuzz tests run their seed corpus). The program is built into Forge's cache
   folder, never into the project.
 - **Attach to Process…** (`Ctrl+Alt+F5`) lists local processes; choose **Go (Delve)** to
   attach (`mode: local`). **Debug Core Dump…** opens a core file of a Go program.

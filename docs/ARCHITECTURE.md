@@ -1666,7 +1666,10 @@ is 145 MiB.
   only outside Safe Mode), `terminal_open` (shell and environment from the user layer only,
   `Settings::get_without_project_as`). Language servers: `commands::lsp::SafeModeLauncher`
   wraps the backend's launcher and refuses project-local binaries and
-  `forge_trust::SERVERS_RUNNING_PROJECT_CODE`. New commands that start project programs must
+  `forge_trust::SERVERS_RUNNING_PROJECT_CODE`; clangd starts without `--query-driver`
+  (`forge_trust::safe_server_args`) and every server with `forge_trust::SAFE_SERVER_ENV`.
+  A server added to the catalog starts in Safe Mode unless it is on that list: check what
+  it runs or loads from the project first. New commands that start project programs must
   check it too.
 - What Safe Mode holds back without a check in each command: the **project settings layer**
   (`Settings::follow_safe_mode`: only booleans, numbers and a setting's declared enum options
@@ -1675,8 +1678,9 @@ is 145 MiB.
   (`forge_vcs::refuse_git_in`, held by `AppState::hold_git` from `switch_project` and
   `refresh_safe_mode`; every `forge_vcs::cmd` call and `Repo::open` checks it) and the
   **project's data sources** (`DbService::with_project_hold`). Probes of the user's own tools
-  (`python -c`, rustup's proxies) start in `forge_trust::neutral_dir()`, never in the
-  project folder, whose files they would read (`rust-toolchain.toml`, a `debugpy.py`).
+  (`python -c`, rustup's proxies) start in `state::neutral_dir(&BackendInfo)`
+  (`forge_trust::neutral_dir()` on this machine, `/` on a remote project's host), never in
+  the project folder, whose files they would read (`rust-toolchain.toml`, a `debugpy.py`).
 - IPC (`src/ipc/trust.ts`): `trust_check({ path }) -> TrustCheck` (before opening a local
   folder), `trust_status() -> TrustStatus | null`, `trust_project({ path?, location? })`,
   `trust_locations()`, `trust_location_add({ path })`, `trust_location_remove({ key })`;

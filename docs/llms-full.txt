@@ -12409,8 +12409,8 @@ Authorization: Bearer {{$auth.token("shop-api")}}
   code on a loopback port (the `Redirect URL`'s, else a free one).
 - `Client Credentials: "in body"` sends the client secret in the form instead of
   `Authorization: Basic`.
-- Tokens are kept in memory for the IDE session and refreshed with their refresh token when
-  they expire. Tools | HTTP Client | Clear OAuth Tokens forgets them.
+- Tokens are kept in memory until the project or the IDE closes and are refreshed with their
+  refresh token when they expire. Tools | HTTP Client | Clear OAuth Tokens forgets them.
 
 ![An OAuth request](docs/screenshots/web-tooling-http-oauth.png)
 
@@ -13965,7 +13965,7 @@ missing, Forge offers to install it with your Go toolchain.
 ![A Delve session stopped in report.Total](docs/screenshots/go-debug.png)
 
 - Go Build sessions use Delve's `debug` mode, Go Test sessions its `test` mode for one
-  package (fuzz tests run their seed corpus). The program is built into the system temp
+  package (fuzz tests run their seed corpus). The program is built into Forge's cache
   folder, never into the project.
 - **Attach to Process…** (`Ctrl+Alt+F5`) lists local processes; choose **Go (Delve)** to
   attach (`mode: local`). **Debug Core Dump…** opens a core file of a Go program.
@@ -15027,7 +15027,7 @@ Settings | Build, Execution, Deployment | **Dynamic Analysis Tools**:
 | `cpp.valgrind.options` | `--leak-check=full --track-origins=yes` | Memcheck options; Forge adds `--tool`, `--xml` and `--xml-file`. |
 
 > **Note:** Valgrind runs local projects on Linux (on Windows, open the project in
-> [WSL](docs/guide/user/dev-containers-and-wsl.md)). The XML file is written to the system temp folder and
+> [WSL](docs/guide/user/dev-containers-and-wsl.md)). The XML file is written to Forge's cache folder and
 > deleted after it was read.
 
 ## Profile with perf
@@ -17856,12 +17856,15 @@ blocked even if a plugin or the UI tries to start them:
 | Docker Compose up and Dockerfile ▶ in the gutter, Compose **Up** in Services | refused |
 | PHP interpreters: version and `phpinfo()` of an interpreter inside the project or a Docker Compose service | refused |
 | Language servers installed in the project (`node_modules/.bin`, `vendor/bin`, …) | not started |
-| ESLint, Tailwind CSS, TypeScript (typescript-language-server, vtsls), Vue, Astro, Svelte, Twig (Twiggy), Zig (ZLS), rust-analyzer, Ruby LSP, Java, Kotlin, Scala (Metals) and C# language servers | not started (they load the project's config files, build scripts or the TypeScript in its `node_modules`) |
+| ESLint, Tailwind CSS, TypeScript (typescript-language-server, vtsls), Vue, Angular, Astro, Svelte, Deno, Prisma, Twig (Twiggy), Zig (ZLS), LaTeX (texlab), Lua (lua-language-server), basedpyright, ty, rust-analyzer, Ruby LSP, Java, Kotlin, Scala (Metals) and C# language servers | not started (they load the project's config files, build scripts or the TypeScript in its `node_modules`; basedpyright runs the `python` of a `.venv` in the project, texlab has latexmk read the project's `.latexmkrc`, the Lua server loads addons the project's `.luarc.json` names, Deno installs npm packages with their scripts on save). Pyright and Ruff start as usual, and the built-in Lua and PHP analysis keeps working |
+| Other language servers on Windows | start with `NoDefaultCurrentDirectoryInExePath` set, so that neither they nor the tools they start (`node`, `shellcheck`, `python`) are taken from the project's folder |
+| clangd | not started for a project with a compilation database (CMake, `compile_commands.json`); otherwise it starts without `--query-driver`, so it does not run your compilers to ask for their include paths (a project's `.clangd` can add a `-specs` file to that call, which makes GCC run a program) |
+| HTTP Client | a request of the project reads its body files and environment files (`http-client.env.json`, `http-client.private.env.json`) only when they really lie in the project: a symbolic link to a file elsewhere on your computer is not followed |
 | Git: status, history, branches, commits, the changed-file colors in the Project view | not run in the project's folder: Git starts the programs a repository's `.git/config` names (`core.fsmonitor`, filters, hooks). The Git tool windows are empty until you trust the project |
 | The project's settings (`.forge/settings.toml`) | only switches, numbers and choices from a fixed list apply (tab size, code style options); programs, paths, command lines, lists and environment variables come from your own settings, and such a project setting cannot be changed until the project is trusted |
 | Data sources stored in the project (`.forge/dataSources.toml`) | do not connect (a data source runs its start-up SQL on connecting and gets the stored password); your global data sources connect as usual |
 | Rust toolchain status, rustfmt | read for your default toolchain: the project's `rust-toolchain.toml` is not followed |
-| Python probes (debugpy, ipykernel, interpreter details) | run outside the project's folder, so no module of the project is imported; an interpreter inside the project (`.venv`) is not run |
+| Python probes (debugpy, ipykernel, interpreter details) | run outside the project's folder, so no module of the project is imported, also for a remote project and for an interpreter in WSL or behind SSH; an interpreter inside the project (`.venv`) is not run |
 | Gradle / Maven sync, Reload sbt Project | refused (the build definition is project code) |
 | Groovy scripts, sbt tasks, Android App runs (build, `adb install`, launch) | not started (they are run configurations) |
 | Actions on Save: Biome, ESLint, Stylelint, Prettier, Rector, PHP CS Fixer, phpcbf, Laravel Pint | not run |
@@ -20685,7 +20688,9 @@ GET https://{{host}}/search
 - `@name = value` defines a file variable; `{{name}}` uses it in the URL, headers and body.
   Variables may refer to other variables. Unknown variables are left as they are.
 - **Body files**: a body line `< ./file.json` inserts the file as it is, `<@ ./file.json` also
-  substitutes variables in it. Paths are relative to the `.http` file.
+  substitutes variables in it. Paths are relative to the `.http` file and stay inside the
+  project. In [Safe Mode](docs/guide/user/project-trust.md) a symbolic link to a file outside the project is
+  not followed, for body files and for the environment files.
 - Comments start with `#` or `//`.
 
 ![Body from a file](docs/screenshots/editor-polish-http-body-file.png)
@@ -20735,8 +20740,8 @@ A handler after a request, inline `> {% … %}` or in a file `> ./handler.js`, r
 response arrives. Forge implements a safe subset of PHPStorm's HTTP Client API without a
 JavaScript engine:
 
-- `client.global.set(name, value)`, `get`, `clear`, `clearAll`, `isEmpty` — globals live for
-  the IDE session and can be used as `{{name}}` in later requests;
+- `client.global.set(name, value)`, `get`, `clear`, `clearAll`, `isEmpty` — globals live until
+  the project or the IDE closes and can be used as `{{name}}` in later requests;
 - `client.test(name, function () { … })`, `client.assert(condition, message?)`,
   `client.log(…)`;
 - `response.status`, `response.body` (parsed JSON, else text) with `.a.b`, `["a"]`, `[0]`,
@@ -26529,7 +26534,10 @@ Forge uses the platform's standard folders (Rust's `dirs` crate):
 | `code-review/<host>-<server>-<repository>/<number>.json` | review mode of a pull/merge request: viewed files (with a digest of their diff), pending review comments and the AI summary and findings of the last head commit |
 | `php-lsp/` | php-lsp's index cache and unpacked PHP stubs (`storagePath`) |
 | `jdtls/config-<version>/`, `jdtls/workspaces/<project>-<hash>/` | Eclipse JDT LS: its OSGi configuration and the workspace data of each project (never inside the project) |
-| `jupyter/kernel-<key>.json` | connection files of running Jupyter kernels (ports and signing key, readable only by you); deleted when the kernel stops |
+| `jupyter/kernel-<id>.json` | connection files of running Jupyter kernels (ports and signing key, readable only by you); deleted when the kernel stops |
+| `tmp/` | files Forge writes for a moment and then reads or runs: the program Delve builds, the jar of a Kotlin file run with kotlinc, Valgrind and perf output, copies of unsaved text for code quality tools. Not the system temp folder, which other users of the machine can write to |
+| `test-reports/<run>/` | JUnit and coverage reports of a test run; deleted when the run ends |
+| `safe-mode/` | an empty folder: tools that read files of the folder they start in (Python, rustup, installers) start here for a project in Safe Mode or when they belong to no project |
 | `shell-integration/` | the bash and zsh scripts of the terminal's shell integration (also on remote hosts, in their cache dir) |
 | `settings-sync-git/` | the clone of your Settings Sync git repository |
 | `remote-edit/<server>/…` | temporary copies of the files opened with Edit Remote File (Remote Host tool window); removed when the tab closes |
@@ -31734,7 +31742,7 @@ Forge core: the language-agnostic foundation every pack builds on.
 | `excludes.rs` | The project's excluded paths (`Excludes`, a handle shared by every clone of a `Workspace`, computed by `forge_scopes::structure::ExcludeSet`): walks, `list_dir` (`FileEntry::excluded`) and the watcher follow it. |
 | `lifecycle.rs` | The window's project lifecycle: `ProjectLifecycleBus` runs `ProjectLifecycle` subscribers (`beforeClose` objections, `closing`, `opened`, `ready`) in a fixed order with error and panic isolation, tracks the open project and its generation (a late `ready` of an earlier project is dropped) and defines the `project://lifecycle` event payload (`LifecycleEvent`, `ProjectRef`, `Objection`). See ARCHITECTURE.md, "Project lifecycle". |
 | `gitignore.rs` | Which project files git ignores, so the project tree can gray them out like PHPStorm. |
-| `paths.rs` | Path spelling that works the same on every platform. `paths::canonicalize` is `std::fs::canonicalize` without Windows' verbatim `\\?\` prefix (when the path means the same without it; `simplify_verbatim` holds the rules and is tested on every platform), so project roots, the paths handed to language servers, Git and other tools, and the paths they report back use the ordinary spelling. `relative_to(root, abs)` makes a path project-relative across Windows spellings (`\\?\C:\…`, `c:\…`, `/` or `\`). `Workspace::open` uses `canonicalize`. `is_within(root, path)` is the one "is this inside the project?" check of Safe Mode: it compares the spellings (`within`: verbatim prefixes, separators, `.`/`..`, letter case for drive and UNC paths and on Windows and macOS) and the paths as the file system resolves them (`resolve_existing`: symlinks, `/proc/self/root`, missing files by their deepest existing folder). |
+| `paths.rs` | Path spelling that works the same on every platform. `paths::private_temp_dir()` is `<cache dir>/forge/tmp`, for files Forge writes and then reads or runs (never the shared system temp folder). `paths::canonicalize` is `std::fs::canonicalize` without Windows' verbatim `\\?\` prefix (when the path means the same without it; `simplify_verbatim` holds the rules and is tested on every platform), so project roots, the paths handed to language servers, Git and other tools, and the paths they report back use the ordinary spelling. `relative_to(root, abs)` makes a path project-relative across Windows spellings (`\\?\C:\…`, `c:\…`, `/` or `\`). `Workspace::open` uses `canonicalize`. `is_within(root, path)` is the one "is this inside the project?" check of Safe Mode: it compares the spellings (`within`: verbatim prefixes, separators, `.`/`..`, letter case for drive and UNC paths and on Windows and macOS) and the paths as the file system resolves them (`resolve_existing`: symlinks, `/proc/self/root`, missing files by their deepest existing folder). |
 | `project_files.rs` | Project-relative files that Forge itself keeps in a project (`.forge/settings.toml`, `.forge/dataSources.toml`, `.forge/breakpoints.json`, ...) and project files it reads (`.env`), wherever the project lives: `LocalFiles` for a folder on this machine, the project backend (`forge_backend::BackendFiles`) for a project on a remote host. |
 | `search.rs` | Fuzzy file search for "Go to File" / Search Everywhere, and Find in Files. |
 | `settings.rs` | Layered settings: built-in defaults < user < Settings for New Projects (`SettingsScope::NewProjects`, `new-project-settings.toml`) < project. User-only keys (`set_user_only`: schema settings without `project = true`; `set_user_only_prefixes`: whole families such as `langservers.servers.`) ignore the project layer and cannot be stored in it. In Safe Mode (`follow_safe_mode`) the project layer decides only inert values: booleans, numbers and one of a setting's declared choices (`set_choices`); anything else comes from the layers below and cannot be written to the project scope, and `project_trust_changed` notifies listeners when the flag flips. `Settings::set_many` stores several values and saves each layer once (the Code Style schemes); `parse_settings_toml` / `settings_to_toml` convert between flat keys and the nested files (settings archives). |
@@ -34443,7 +34451,7 @@ Opening files in Forge from the outside world:
 | `live_edit.rs` | Live Edit: which files swap style sheets (`.css`) or reload pages, and the `LiveEditHub` of events paired browsers poll with `GET /api/forge/live-edit?since=<seq>`. |
 | `pairing.rs` | Pairing browsers with Forge. |
 | `project.rs` | What the Browser Companion settings page needs to know about the open project to show the relevant framework snippets first, and the one config change it may apply itself: setting a variable in a dotenv file. |
-| `request.rs` | Open requests as they arrive from the browser extension, `forge://` links and the CLI, plus their validation. Links and the browser extension use `validate_untrusted`, which on Windows refuses network paths (`is_network_path`: UNC and device paths, not WSL's shares) before anything looks at the path. |
+| `request.rs` | Open requests as they arrive from the browser extension, `forge://` links and the CLI, plus their validation. Links and the browser extension use `validate_untrusted`, which on Windows refuses network paths (`is_network_path`: UNC and device paths, not WSL's shares) before anything looks at the path. `validate` strips `file://` until none is left, so no later reader of the path strips more than was checked. |
 | `resolve.rs` | Map a requested file to a project: the open one, a recent one that has to be opened first, or none (the user has to confirm opening it). |
 | `server.rs` | The Browser Companion's local HTTP API, modelled on JetBrains' built-in server. |
 | `symbols.rs` | Find the declaration of a symbol the browser only knows by name (an Angular component's constructor name, a React component without debug source) in the open project. |
@@ -35836,9 +35844,16 @@ The logic behind [Project trust and Safe Mode](docs/guide/user/project-trust.md)
   project files (`SERVERS_RUNNING_PROJECT_CODE`; DotNetForge adds `roslyn` and `fsautocomplete`, which load MSBuild projects).
   A path below `/proc` or `/dev/fd` always counts as the project's (`/proc/self/cwd/tool` names
   another file in the process that starts in the project folder).
+- `safe_server_args(id, command, args)`: the arguments a server starts with in Safe Mode
+  when they differ: clangd loses `--query-driver` (the compilers it would run take a
+  `-specs` file from the project's `.clangd`). `SAFE_SERVER_ENV` is set for every server
+  then: Windows' switch that keeps `cmd.exe` and Node.js from looking for programs in the
+  folder the server starts in, the project's.
 - `neutral_dir()`: an empty folder in Forge's cache to start the user's own tools in for an
   untrusted project (`python -c "import debugpy"`, rustup's proxies), which read files of the
-  folder they start in. `SafeMode::flag()` shares the switch with `forge_core::Settings`
+  folder they start in. The app's `state::neutral_dir(&BackendInfo)` is the one to call from
+  a command: for a remote project it answers `/`, the folder that exists on the host.
+  `SafeMode::flag()` shares the switch with `forge_core::Settings`
   (`follow_safe_mode`), so an untrusted project's settings name no program.
 - `ssh_session_needs_confirmation(safe_mode, SshTarget)`: an SSH terminal session to a
   deployment server (`SshTarget::ProjectServer`, defined in the project's files) needs the
@@ -37798,7 +37813,8 @@ Source: docs/guide/developer/crates/goforge-delve.md
 - `DelveAdapter` implements `DebugAdapterDescriptor` for the adapter type `go`: each session
   starts `dlv dap --listen=127.0.0.1:<port>` in the package's folder (Delve runs `go build`
   there) with the project's environment and the SDK's `bin` first on the `PATH`, and connects
-  to it. The built program goes to `<temp>/forge-delve`, never into the project.
+  to it. The built program goes to `<cache dir>/forge/tmp/forge-delve`
+  (`forge_core::paths::private_temp_dir`), never into the project or the shared temp folder.
 - Requests: `launch` with `mode: debug` (Go Build), `mode: test` (Go Test), `mode: core`
   (core dumps); `attach` with `mode: local` (Attach to Process) and `mode: remote` (a running
   `dlv --headless --accept-multiclient` server, Go Remote configurations, `substitutePath`).

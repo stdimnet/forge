@@ -53,7 +53,10 @@ Forge uses the platform's standard folders (Rust's `dirs` crate):
 | `code-review/<host>-<server>-<repository>/<number>.json` | review mode of a pull/merge request: viewed files (with a digest of their diff), pending review comments and the AI summary and findings of the last head commit |
 | `php-lsp/` | php-lsp's index cache and unpacked PHP stubs (`storagePath`) |
 | `jdtls/config-<version>/`, `jdtls/workspaces/<project>-<hash>/` | Eclipse JDT LS: its OSGi configuration and the workspace data of each project (never inside the project) |
-| `jupyter/kernel-<key>.json` | connection files of running Jupyter kernels (ports and signing key, readable only by you); deleted when the kernel stops |
+| `jupyter/kernel-<id>.json` | connection files of running Jupyter kernels (ports and signing key, readable only by you); deleted when the kernel stops |
+| `tmp/` | files Forge writes for a moment and then reads or runs: the program Delve builds, the jar of a Kotlin file run with kotlinc, Valgrind and perf output, copies of unsaved text for code quality tools. Not the system temp folder, which other users of the machine can write to |
+| `test-reports/<run>/` | JUnit and coverage reports of a test run; deleted when the run ends |
+| `safe-mode/` | an empty folder: tools that read files of the folder they start in (Python, rustup, installers) start here for a project in Safe Mode or when they belong to no project |
 | `shell-integration/` | the bash and zsh scripts of the terminal's shell integration (also on remote hosts, in their cache dir) |
 | `settings-sync-git/` | the clone of your Settings Sync git repository |
 | `remote-edit/<server>/…` | temporary copies of the files opened with Edit Remote File (Remote Host tool window); removed when the tab closes |
