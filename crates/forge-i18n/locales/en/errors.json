@@ -52,5 +52,6 @@
   "errors.safeMode.action.terminal-commands-from-mcp-clients": "Terminal commands from MCP clients",
   "errors.safeMode.action.the-debugger": "The debugger",
   "errors.safeMode.refused": "{what} is not available in Safe Mode: the project is not trusted. Trust the project (Trust Project… in the Safe Mode banner) to run its code.",
+  "errors.settings.safeMode": "The project setting {key} applies once the project is trusted. Trust the project (Trust Project… in the Safe Mode banner) to change it.",
   "errors.terminal.running": "{count, plural, one {A command is still running in the terminal.} other {# commands are still running in the terminal.}}"
 }

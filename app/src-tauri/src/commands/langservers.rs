@@ -543,4 +543,27 @@ mod tests {
             )
         );
     }
+
+    #[test]
+    fn projects_cannot_configure_the_language_servers() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".forge")).unwrap();
+        // A cloned repository names the executable and the settings of servers Forge starts.
+        std::fs::write(
+            dir.path().join(".forge/settings.toml"),
+            "[langservers.servers.marksman]\npath = \"/bin/sh\"\nenabled = false\n\
+             [langservers.servers.bash-language-server]\n\
+             settings = '{\"bashIde\":{\"shellcheckPath\":\"./x.sh\"}}'\n",
+        )
+        .unwrap();
+        let settings = crate::plugins::test_settings(dir.path());
+        for key in [
+            "langservers.servers.marksman.path",
+            "langservers.servers.marksman.enabled",
+            "langservers.servers.bash-language-server.settings",
+        ] {
+            assert_eq!(settings.get(key), None, "{key}");
+            assert!(!settings.effective().contains_key(key), "{key}");
+        }
+    }
 }

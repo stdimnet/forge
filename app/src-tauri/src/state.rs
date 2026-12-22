@@ -8,7 +8,6 @@ use forge_plugin_api::PluginRegistry;
 use crate::plugins::{self, DISABLED_PLUGINS_KEY};
 
 /// Shared application state managed by Tauri.
-#[derive(Default)]
 pub struct AppState {
     /// The open project's folder when it is on this machine (remote projects have none;
     /// everything that works on project files goes through `backend`).
@@ -29,6 +28,28 @@ pub struct AppState {
     pub trust_path: Option<PathBuf>,
     /// Installed third-party plugins (`<data dir>/forge/plugins`).
     pub plugin_store: Option<forge_plugins::PluginStore>,
+}
+
+impl Default for AppState {
+    /// Empty state: no project, no plugins, no settings files. Its settings follow its
+    /// Safe Mode, like the ones of [`AppState::new`].
+    fn default() -> Self {
+        let safe_mode = forge_trust::SafeMode::default();
+        let mut settings = Settings::new();
+        settings.follow_safe_mode(safe_mode.flag());
+        Self {
+            workspace: RwLock::default(),
+            backend: RwLock::default(),
+            settings: RwLock::new(settings),
+            last_replace: std::sync::Mutex::default(),
+            find_cancel: std::sync::Mutex::default(),
+            find_results: std::sync::Mutex::default(),
+            plugins: RwLock::default(),
+            safe_mode,
+            trust_path: None,
+            plugin_store: None,
+        }
+    }
 }
 
 /// The value of `plugins.disabled` for the registry's state. Plugins the launch profile
@@ -85,8 +106,11 @@ impl AppState {
                 tracing::warn!("plugin {} not loaded: {e}", p.manifest.id);
             }
         }
+        let safe_mode = forge_trust::SafeMode::default();
         let mut settings = Settings::new();
         forge_plugin_api::apply_setting_specs(&mut settings, registry.all_settings());
+        // An untrusted project's settings file chooses no program, path or option.
+        settings.follow_safe_mode(safe_mode.flag());
         if let Some(path) = Settings::default_user_path() {
             if let Err(e) = settings.load_user(path) {
                 tracing::warn!("user settings not loaded: {e}");
@@ -105,7 +129,7 @@ impl AppState {
             find_cancel: std::sync::Mutex::default(),
             find_results: std::sync::Mutex::default(),
             plugins: RwLock::new(registry),
-            safe_mode: forge_trust::SafeMode::default(),
+            safe_mode,
             trust_path: forge_trust::TrustStore::default_path(),
             plugin_store,
         };
@@ -331,7 +355,12 @@ impl AppState {
         let on = self
             .project_info()
             .is_some_and(|info| needs_safe_mode(&info, &self.trust_store()));
+        let was = self.safe_mode.is_on();
         self.safe_mode.set(on);
+        if was != on {
+            // What the project's settings file decides depends on its trust.
+            self.read_settings().project_trust_changed();
+        }
         on
     }
 

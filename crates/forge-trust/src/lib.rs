@@ -203,6 +203,12 @@ impl SafeMode {
         self.0.store(on, Ordering::SeqCst);
     }
 
+    /// The flag itself, for what follows Safe Mode without depending on this crate (the
+    /// settings store: `forge_core::Settings::follow_safe_mode`).
+    pub fn flag(&self) -> Arc<AtomicBool> {
+        self.0.clone()
+    }
+
     /// `Err` with [`refusal`] when Safe Mode is on. `what` names the refused action
     /// ("Running run configurations").
     pub fn check(&self, what: &str) -> Result<()> {
