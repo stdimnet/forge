@@ -31,6 +31,9 @@ pub enum Route {
     Jump(Vec<ConnectParams>),
     /// Over the stdin/stdout of a local command (`ProxyCommand`, tokens expanded).
     Command(String),
+    /// A `ProxyCommand` that is not run, and why: the host or user would have become
+    /// shell syntax in it. Connecting fails with this message.
+    Refused(String),
 }
 
 /// Everything needed to open a session.
@@ -117,13 +120,17 @@ impl ConnectParams {
                     .collect(),
             )
         } else if let Some(command) = resolved.proxy_command.as_deref() {
-            Route::Command(expand_proxy_command(
+            let expanded = expand_proxy_command(
                 command,
                 config.host.trim(),
                 &resolved.host_name,
                 port,
                 &user,
-            ))
+            );
+            match expanded {
+                Ok(command) => Route::Command(command),
+                Err(why) => Route::Refused(why),
+            }
         } else {
             Route::Direct
         };
@@ -417,6 +424,7 @@ impl SshSession {
     pub async fn connect(params: &ConnectParams) -> std::result::Result<Self, ConnectError> {
         match &params.route {
             Route::Direct => Self::connect_direct(params).await,
+            Route::Refused(why) => Err(network(why)),
             Route::Command(command) => {
                 let (stream, child) = spawn_proxy_command(command)?;
                 let mut session = Self::connect_stream(stream, params).await?;
