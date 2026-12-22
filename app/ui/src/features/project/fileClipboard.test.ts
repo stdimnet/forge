@@ -48,12 +48,14 @@ describe("Paste in the Project view", () => {
     "": [
       { name: "app", path: "app", kind: "dir" },
       { name: "notes", path: "notes", kind: "dir" },
+      { name: "lib", path: "lib", kind: "dir" },
     ],
     app: [
       { name: "a.txt", path: "app/a.txt", kind: "file" },
       { name: "b.txt", path: "app/b.txt", kind: "file" },
     ],
-    notes: [],
+    notes: [{ name: "a.txt", path: "notes/a.txt", kind: "file" }],
+    lib: [],
   };
   const tick = () => new Promise((r) => setTimeout(r));
   async function dialog() {
@@ -64,6 +66,8 @@ describe("Paste in the Project view", () => {
     const calls: string[] = [];
     registerMock("fs_list_dir", ({ path }) => tree[path as string] ?? []);
     registerMock("fs_copy", ({ from, to }) => void calls.push(`copy ${from} -> ${to}`));
+    registerMock("fs_rename", ({ from, to }) => void calls.push(`move ${from} -> ${to}`));
+    registerMock("refactor_move_files", () => ({ answer: { edit: { changes: [] }, preview: [], conflicts: [], nameRanges: [], skipped: 0 } }));
     registerMock("code_plan_edit", (): EditPlan => ({ editors: [], backend: { changes: [] }, saveFirst: [], reopen: [], close: [], fileCount: 0 }));
     return calls;
   }
@@ -73,13 +77,13 @@ describe("Paste in the Project view", () => {
     const calls = backend();
     await copyFiles(["app/a.txt", "app/b.txt"], false);
     expect(canPasteFiles()).toBe(true);
-    const running = pasteFiles("notes");
+    const running = pasteFiles("lib");
     const d = await dialog();
     if (d.kind !== "copyFiles") throw new Error(d.kind);
-    expect(d.req).toMatchObject({ what: "2 items", name: null, directory: "notes" });
-    d.req.done({ name: null, directory: "notes" });
+    expect(d.req).toMatchObject({ what: "2 items", name: null, directory: "lib" });
+    d.req.done({ name: null, directory: "lib" });
     await running;
-    expect(calls).toEqual(["copy app/a.txt -> notes/a.txt", "copy app/b.txt -> notes/b.txt"]);
+    expect(calls).toEqual(["copy app/a.txt -> lib/a.txt", "copy app/b.txt -> lib/b.txt"]);
     // Copied files can be pasted again.
     expect(fileClipboard()?.paths).toEqual(["app/a.txt", "app/b.txt"]);
   });
@@ -94,5 +98,18 @@ describe("Paste in the Project view", () => {
     d.req.done({ name: "a copy.txt", directory: "app" });
     await running;
     expect(calls).toEqual(["copy app/a.txt -> app/a copy.txt"]);
+  });
+
+  it.each([false, true])("changes nothing when two files would get the same path (cut: %s)", async (cut) => {
+    const calls = backend();
+    await copyFiles(["app/a.txt", "notes/a.txt"], cut);
+    const running = pasteFiles("lib");
+    const d = await dialog();
+    if (d.kind === "copyFiles") d.req.done({ name: null, directory: "lib" });
+    else if (d.kind === "moveFiles") d.req.done({ directory: "lib", searchForReferences: false, searchInComments: false });
+    else throw new Error(d.kind);
+    await running;
+    expect(calls).toEqual([]);
+    expect(canPasteFiles()).toBe(true);
   });
 });

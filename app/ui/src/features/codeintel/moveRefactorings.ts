@@ -243,6 +243,9 @@ export function describeEntries(entries: { path: string; kind: "file" | "dir" }[
   return tr("codeintel.entries.one", { kind: e.kind, name: baseName(e.path) });
 }
 
+/** Whether another entry ends up at the same path (`a/x.txt` and `b/x.txt` into one folder). */
+const sameTarget = <T extends { to: string }>(ops: T[], op: T) => ops.some((o) => o !== op && o.to === op.to);
+
 /**
  * Move files and folders (Project view F6, drag and drop, Paste after Cut): a PHP class file
  * uses Move Class; otherwise the Move dialog with the target folder. PHP files that follow
@@ -267,7 +270,7 @@ export async function moveEntries(paths: string[], targetDir?: string): Promise<
   const moves = entries.map((e) => ({ from: e.path, to: join(dir, e.name) })).filter((m) => m.from !== m.to);
   if (!moves.length) return false;
   for (const m of moves) {
-    if (await entryOf(m.to)) {
+    if (sameTarget(moves, m) || (await entryOf(m.to))) {
       showBalloon(tr("codeintel.moveRefactorings.moveFailed"), tr("tools.codeintel.alreadyExists", { to: m.to }), 6000);
       return false;
     }
@@ -346,7 +349,7 @@ export async function copyEntries(paths: string[], targetDir?: string): Promise<
   const dir = choice.directory.replace(/^\/+|\/+$/g, "");
   const copies = entries.map((e) => ({ from: e.path, to: join(dir, single && choice.name ? choice.name.trim() : e.name), kind: e.kind }));
   for (const c of copies) {
-    if (await entryOf(c.to)) {
+    if (sameTarget(copies, c) || (await entryOf(c.to))) {
       showBalloon(tr("codeintel.moveRefactorings.copyFailed"), tr("tools.codeintel.alreadyExists", { to: c.to }), 6000);
       return;
     }
