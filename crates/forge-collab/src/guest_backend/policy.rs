@@ -250,6 +250,10 @@ impl Policy {
             GitAction::Pull { .. } | GitAction::Fetch => Ok(()),
             GitAction::FetchRefspec { remote, refspec } => {
                 rev(remote)?;
+                // The name of a configured remote, never a folder on the host.
+                if remote.starts_with('.') || remote.contains(['/', '\\']) {
+                    return Err(denied(format!("\"{remote}\" is not a remote")));
+                }
                 // A refspec has a colon (`src:dst`) and may start with `+`.
                 let r = refspec.strip_prefix('+').unwrap_or(refspec);
                 if r.is_empty()
@@ -680,6 +684,24 @@ mod tests {
                 rev: "origin/feature-1~2".into()
             }))
             .is_ok());
+        // A fetch names a remote of the repository, not a folder on the host.
+        let fetch = |remote: &str| {
+            p.check_call(&HostCall::GitAction(GitAction::FetchRefspec {
+                remote: remote.into(),
+                refspec: "refs/heads/x".into(),
+            }))
+        };
+        for remote in [
+            "/srv/other",
+            "../other",
+            ".",
+            "sub/repo",
+            "C:\\repo",
+            "ext::sh",
+        ] {
+            assert!(fetch(remote).is_err(), "{remote:?}");
+        }
+        assert!(fetch("origin").is_ok());
         for spec in [":(top)x", "../x", "a/../b", ":/x", "a\0b"] {
             assert!(
                 p.check_call(&q(GitQuery::Diff {
