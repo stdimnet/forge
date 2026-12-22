@@ -7,7 +7,7 @@
 //! `httpClient.sendFrom` is `local`, so `localhost` URLs reach the host's services.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -188,18 +188,44 @@ const PRIVATE_ENV_FILE: &str = "http-client.private.env.json";
 
 /// The environment files of the open project, read through its backend (remote projects
 /// keep them on their host).
-fn environment_files(backend: Option<&dyn Backend>) -> (Option<String>, Option<String>) {
-    let read = |name: &str| backend.and_then(|b| b.read_file(name).ok());
+fn environment_files(
+    backend: Option<&dyn Backend>,
+    untrusted: bool,
+) -> (Option<String>, Option<String>) {
+    let read = |name: &str| backend.and_then(|b| read_project_file(b, name, untrusted).ok());
     (read(ENV_FILE), read(PRIVATE_ENV_FILE))
 }
+
+/// Reads a file of the project for a request: a body, a handler, an environment file.
+/// In an `untrusted` project (Safe Mode) the file's real place is in the project, too: a
+/// link there can point anywhere on this machine (a key, a tool's stored logins, the
+/// environment in `/proc`), and a request sends what it reads.
+fn read_project_file(
+    backend: &dyn Backend,
+    rel: &str,
+    untrusted: bool,
+) -> std::result::Result<String, String> {
+    let info = backend.info();
+    if untrusted && info.is_local() {
+        // Both as the system spells them, so that one prefix test holds on Windows.
+        let real = |p: &Path| std::fs::canonicalize(p).map_err(|e| e.to_string());
+        if !real(&info.root.join(rel))?.starts_with(real(&info.root)?) {
+            return Err(OUTSIDE_PROJECT.into());
+        }
+    }
+    backend.read_file(rel).map_err(|e| e.to_string())
+}
+
+const OUTSIDE_PROJECT: &str = "the file is outside the project";
 
 /// Environments of `http-client.env.json` and `http-client.private.env.json` for the
 /// selector in the toolbar of `.http` editors.
 #[tauri::command]
 pub async fn scratches_http_environments(state: State<'_, AppState>) -> Result<http::Environments> {
     let backend = state.backend().ok();
+    let untrusted = state.safe_mode.is_on();
     crate::commands::workspace::blocking(move || {
-        let (public, private) = environment_files(backend.as_deref());
+        let (public, private) = environment_files(backend.as_deref(), untrusted);
         Ok(http::environments(public.as_deref(), private.as_deref()))
     })
     .await
@@ -211,6 +237,7 @@ fn read_referenced(
     source: Option<&str>,
     backend: Option<&dyn Backend>,
     path: &str,
+    untrusted: bool,
 ) -> std::result::Result<String, String> {
     let fail = |e: &dyn std::fmt::Display| format!("Cannot read {path}: {e}");
     match source.and_then(|s| s.strip_prefix("scratch://")) {
@@ -225,9 +252,8 @@ fn read_referenced(
             let dir = source
                 .and_then(|s| s.rsplit_once('/').map(|(d, _)| d))
                 .unwrap_or("");
-            let rel = http::join_relative(dir, path)
-                .ok_or_else(|| fail(&"the file is outside the project"))?;
-            backend.read_file(&rel).map_err(|e| fail(&e))
+            let rel = http::join_relative(dir, path).ok_or_else(|| fail(&OUTSIDE_PROJECT))?;
+            read_project_file(backend, &rel, untrusted).map_err(|e| fail(&e))
         }
     }
 }
@@ -247,13 +273,14 @@ fn prepare(
     line: usize,
     env: Option<String>,
     backend: Option<&dyn Backend>,
+    untrusted: bool,
 ) -> Result<Prepared> {
     let file = http::parse(content);
     let req = file
         .request_at(line)
         .ok_or_else(|| ForgeError::Other("no request at the caret".into()))?;
     let index = req.index;
-    let (public, private) = environment_files(backend);
+    let (public, private) = environment_files(backend, untrusted);
     let vars = http::environment(public.as_deref(), private.as_deref(), env.as_deref());
     let env_name = env
         .or_else(|| http::environments(public.as_deref(), private.as_deref()).default)
@@ -414,11 +441,12 @@ pub async fn scratches_http_run(
         .and_then(|b| b.tunnels());
     let globals = http_state.globals.clone();
     let env = env.filter(|e| !e.is_empty());
+    let untrusted = state.safe_mode.is_on();
     let prepared = {
         let backend = backend.clone();
         let content = content.clone();
         crate::commands::workspace::blocking(move || {
-            prepare(&content, line, env, backend.as_deref())
+            prepare(&content, line, env, backend.as_deref(), untrusted)
         })
         .await?
     };
@@ -496,8 +524,9 @@ pub async fn scratches_http_run(
             let backend = backend.clone();
             let source = source.clone();
             let snapshot = globals.lock().expect("globals lock").clone();
-            let load =
-                move |path: &str| read_referenced(source.as_deref(), backend.as_deref(), path);
+            let load = move |path: &str| {
+                read_referenced(source.as_deref(), backend.as_deref(), path, untrusted)
+            };
             let req = &prepared.file.requests[prepared.index];
             let mut resolver = Resolver::new(
                 &prepared.vars,
@@ -617,14 +646,17 @@ pub async fn scratches_http_curl(
 ) -> Result<String> {
     let backend = state.backend().ok();
     let globals = http_state.globals.lock().expect("globals lock").clone();
+    let untrusted = state.safe_mode.is_on();
     crate::commands::workspace::blocking(move || {
         let p = prepare(
             &content,
             line,
             env.filter(|e| !e.is_empty()),
             backend.as_deref(),
+            untrusted,
         )?;
-        let load = |path: &str| read_referenced(source.as_deref(), backend.as_deref(), path);
+        let load =
+            |path: &str| read_referenced(source.as_deref(), backend.as_deref(), path, untrusted);
         let req = &p.file.requests[p.index];
         let mut resolver = Resolver::new(&p.vars, &globals, &p.file.variables, Dynamic::system())
             .with_loader(&load);
@@ -680,5 +712,56 @@ pub(crate) async fn send_from_host_of(
 fn emit<T: Serialize>(app: &AppHandle, event: &str, payload: &T) {
     if let Err(e) = app.emit(event, payload) {
         tracing::warn!("cannot emit {event}: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use forge_backend::LocalBackend;
+
+    use super::*;
+
+    #[test]
+    fn an_untrusted_project_sends_no_file_from_outside_through_a_link() {
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("key"), "secret").unwrap();
+        std::fs::write(outside.path().join("logins.json"), r#"{"dev": {"k": "v"}}"#).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("api")).unwrap();
+        std::fs::write(dir.path().join("api/body.json"), "{}").unwrap();
+        let backend = LocalBackend::open(dir.path()).unwrap();
+        let read = |path: &str, untrusted: bool| {
+            read_referenced(Some("api/users.http"), Some(&backend), path, untrusted)
+        };
+
+        for untrusted in [false, true] {
+            assert_eq!(read("./body.json", untrusted).unwrap(), "{}");
+            assert_eq!(read("../api/body.json", untrusted).unwrap(), "{}");
+            assert!(read("../../key", untrusted).is_err());
+        }
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            symlink(outside.path().join("key"), dir.path().join("api/link")).unwrap();
+            symlink(outside.path(), dir.path().join("shared")).unwrap();
+            symlink(dir.path().join("api/body.json"), dir.path().join("inside")).unwrap();
+            symlink(
+                outside.path().join("logins.json"),
+                dir.path().join(PRIVATE_ENV_FILE),
+            )
+            .unwrap();
+            for path in ["./link", "../shared/key"] {
+                let err = read(path, true).unwrap_err();
+                assert!(err.ends_with(OUTSIDE_PROJECT), "{err}");
+                // Your own project may keep its files where it likes.
+                assert_eq!(read(path, false).unwrap(), "secret");
+            }
+            // A link that stays in the project is read.
+            assert_eq!(read("../inside", true).unwrap(), "{}");
+            // The environment files are read the same way.
+            assert_eq!(environment_files(Some(&backend), true), (None, None));
+            assert!(environment_files(Some(&backend), false).1.is_some());
+        }
     }
 }
