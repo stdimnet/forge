@@ -360,6 +360,20 @@ pub async fn plugin_host_run(
     .await
 }
 
+/// `forge.commands.execute`: whether the plugin may run the IDE action. Its own commands
+/// and the actions that only show something need no permission; every other action is one
+/// the user granted on install (`permissions.commands`). The UI asks before it runs one.
+#[tauri::command]
+pub fn plugin_host_check_command(
+    plugin_id: String,
+    action: String,
+    state: State<'_, AppState>,
+) -> Result<()> {
+    let plugin = enabled_plugin(&state, &plugin_id)?;
+    forge_plugins::permissions::check_command(&plugin.manifest, &plugin.granted, &action)
+        .map_err(err)
+}
+
 fn setting_guard(state: &AppState, plugin_id: &str, key: &str) -> Result<()> {
     let plugin = enabled_plugin(state, plugin_id)?;
     Guard {

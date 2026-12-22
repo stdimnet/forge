@@ -318,6 +318,7 @@ pub fn run() {
             commands::third_party::plugin_host_write_file,
             commands::third_party::plugin_host_fetch,
             commands::third_party::plugin_host_run,
+            commands::third_party::plugin_host_check_command,
             commands::third_party::plugin_host_setting_get,
             commands::third_party::plugin_host_setting_set,
             commands::third_party::marketplace_list,

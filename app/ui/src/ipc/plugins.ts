@@ -15,6 +15,8 @@ export interface PluginPermissions {
   process?: string[];
   settings?: string[];
   editor?: EditorAccess[];
+  /** IDE actions `forge.commands.execute` may run besides the plugin's own and the free ones. */
+  commands?: string[];
 }
 
 export interface StatusItemContribution {
@@ -207,6 +209,8 @@ export const pluginHostApi = {
     invoke<void>("plugin_host_write_file", { pluginId, path, contents }),
   fetch: (pluginId: string, request: FetchRequest) => invoke<FetchResponse>("plugin_host_fetch", { pluginId, request }),
   run: (pluginId: string, program: string, args: string[]) => invoke<RunOutput>("plugin_host_run", { pluginId, program, args }),
+  /** Rejects unless the plugin may run the IDE action: its own command, a free action or a granted one. */
+  checkCommand: (pluginId: string, action: string) => invoke<void>("plugin_host_check_command", { pluginId, action }),
   getSetting: (pluginId: string, key: string) => invoke<unknown>("plugin_host_setting_get", { pluginId, key }),
   setSetting: (pluginId: string, key: string, value: unknown) =>
     invoke<void>("plugin_host_setting_set", { pluginId, key, value }),

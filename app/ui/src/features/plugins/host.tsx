@@ -20,7 +20,7 @@ import { pluginHostApi, pluginsApi, type InstalledPlugin } from "@/ipc/plugins";
 import { SETTINGS_CHANGED_EVENT, type SettingsChange } from "@/ipc/settings";
 import { registerCommand, unregisterCommand } from "@/state/commands";
 import { registerKeymapActions } from "@/keymap/store";
-import { balloonsFor } from "@/keymap";
+import { balloonsFor, resolveCommand } from "@/keymap";
 import { registerStatusItem } from "@/features/statusItems";
 import { registerToolWindow } from "@/features/registry";
 import { registerSettingsPage } from "@/features/settingsPages";
@@ -84,8 +84,12 @@ async function handleCall(p: InstalledPlugin, method: string, args: unknown[]): 
   switch (method) {
     case "commands.execute": {
       const target = String(args[0]);
+      // Rust decides: the plugin's own commands, the actions that only show something, and
+      // the ones the user granted (`permissions.commands`).
+      await pluginHostApi.checkCommand(id, target);
       const { runCommand } = await import("@/state/commands");
-      await runCommand(target);
+      // A PHPStorm action id may be implemented under Forge's own command id.
+      await runCommand(resolveCommand(target) ?? target, target);
       return null;
     }
     case "statusBar.update": {

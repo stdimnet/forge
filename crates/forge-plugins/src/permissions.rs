@@ -209,6 +209,25 @@ impl Guard<'_> {
         }
     }
 
+    /// `forge.commands.execute`: the plugin's own commands (`own`, the ones its manifest
+    /// contributes), the actions every plugin may run ([`FREE_ACTIONS`]) and the granted
+    /// ones. Everything else an IDE action can do (start the run configuration, push,
+    /// upload, run a line in a console) the user has not agreed to.
+    pub fn check_command<'a>(
+        &self,
+        action: &str,
+        own: impl IntoIterator<Item = &'a str>,
+    ) -> Result<(), Denied> {
+        if own.into_iter().any(|id| id == action)
+            || FREE_ACTIONS.contains(&action)
+            || self.granted.commands.iter().any(|c| c == action)
+        {
+            Ok(())
+        } else {
+            Err(self.deny(format!("run the action `{action}`")))
+        }
+    }
+
     pub fn check_editor(&self, access: EditorAccess) -> Result<(), Denied> {
         if self.granted.editor.contains(&access) {
             Ok(())
@@ -220,6 +239,84 @@ impl Guard<'_> {
             Err(self.deny(what.to_string()))
         }
     }
+}
+
+/// The IDE actions every plugin may run with `forge.commands.execute`: they show
+/// something (a tool window, a search or navigation popup, a dialog, another view mode)
+/// and leave the next step to the user. An action that does something by itself (edits,
+/// runs, commits, uploads, opens a terminal) needs the `commands` permission.
+pub const FREE_ACTIONS: &[&str] = &[
+    // Tool windows.
+    "ActivateProjectToolWindow",
+    "ActivateBookmarksToolWindow",
+    "ActivateFindToolWindow",
+    "ActivateRunToolWindow",
+    "ActivateDebugToolWindow",
+    "ActivateProblemsViewToolWindow",
+    "ActivateStructureToolWindow",
+    "ActivateServicesToolWindow",
+    "ActivateVersionControlToolWindow",
+    "ActivateCommitToolWindow",
+    "ActivateDatabaseToolWindow",
+    "ActivateNotificationsToolWindow",
+    "ActivatePullRequestsToolWindow",
+    "ActivateTODOToolWindow",
+    "ActivateDocumentationToolWindow",
+    "ActivateInspectionResultsToolWindow",
+    // Search and navigation popups: the user chooses where to go.
+    "SearchEverywhere",
+    "GotoClass",
+    "GotoFile",
+    "GotoSymbol",
+    "GotoLine",
+    "GotoAction",
+    "RecentFiles",
+    "RecentLocations",
+    "Switcher",
+    "FileStructurePopup",
+    "ShowBookmarks",
+    "Find",
+    "FindInPath",
+    // Information about the code at the caret.
+    "QuickJavaDoc",
+    "ParameterInfo",
+    "ShowErrorDescription",
+    // Dialogs.
+    "ShowSettings",
+    "Help.KeymapReference",
+    "About",
+    // How the window looks.
+    "ToggleFullScreen",
+    "TogglePresentationMode",
+    "ToggleDistractionFreeMode",
+    "ToggleZenMode",
+    "HideAllWindows",
+    "HideActiveWindow",
+    "HideSideWindows",
+    "MaximizeToolWindow",
+    "JumpToLastWindow",
+    "ExpandAllRegions",
+    "CollapseAllRegions",
+    "ZoomInIdeAction",
+    "ZoomOutIdeAction",
+    "ResetIdeScaleAction",
+];
+
+/// Whether the plugin of `manifest`, granted `granted`, may run the IDE action `action`
+/// with `forge.commands.execute` ([`Guard::check_command`]).
+pub fn check_command(
+    manifest: &crate::manifest::PluginManifest,
+    granted: &Permissions,
+    action: &str,
+) -> Result<(), Denied> {
+    Guard {
+        plugin_id: &manifest.id,
+        granted,
+    }
+    .check_command(
+        action,
+        manifest.contributes.commands.iter().map(|c| c.id.as_str()),
+    )
 }
 
 /// How much a permission exposes, for the install prompt.
@@ -235,7 +332,8 @@ pub enum Risk {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PermissionLine {
-    /// `fs.read`, `fs.write`, `network`, `process`, `settings`, `editor.read`, `editor.write`.
+    /// `fs.read`, `fs.write`, `network`, `process`, `commands`, `settings`, `editor.read`,
+    /// `editor.write`.
     pub kind: String,
     pub label: String,
     pub detail: String,
@@ -273,6 +371,14 @@ pub fn summary(p: &Permissions) -> Vec<PermissionLine> {
             "process",
             "Start programs",
             p.process.join(", "),
+            Risk::High,
+        ));
+    }
+    if !p.commands.is_empty() {
+        out.push(line(
+            "commands",
+            "Run IDE actions",
+            p.commands.join(", "),
             Risk::High,
         ));
     }
@@ -352,6 +458,7 @@ pub fn added(granted: &Permissions, wanted: &Permissions) -> Permissions {
         network: new(&granted.network, &wanted.network),
         process: new(&granted.process, &wanted.process),
         settings: new(&granted.settings, &wanted.settings),
+        commands: new(&granted.commands, &wanted.commands),
         editor: wanted
             .editor
             .iter()
@@ -376,6 +483,96 @@ mod tests {
             process: vec!["git".into()],
             settings: vec!["editor.font.*".into(), "appearance.theme".into()],
             editor: vec![EditorAccess::Read],
+            commands: vec!["ReformatCode".into()],
+        }
+    }
+
+    #[test]
+    fn actions_a_plugin_may_run() {
+        let p = perms();
+        let g = Guard {
+            plugin_id: "acme.tool",
+            granted: &p,
+        };
+        let own = ["acme.tool.count"];
+        // Its own commands, the actions that only show something, the granted ones.
+        for action in [
+            "acme.tool.count",
+            "GotoFile",
+            "ShowSettings",
+            "ReformatCode",
+        ] {
+            assert!(g.check_command(action, own).is_ok(), "{action}");
+        }
+        // Not what runs, changes or sends something, under any of its names.
+        for action in [
+            "Run",
+            "run.run",
+            "ExecuteInPyConsoleAction",
+            "Console.Jdbc.Execute",
+            "SaveAll",
+            "Vcs.Push",
+            "PublishGroup.Upload",
+            "ActivateTerminalToolWindow",
+            "search.everywhere",
+            // Another plugin's command, and an id that only looks like its own.
+            "acme.other.run",
+            "acme.tool.undeclared",
+            "",
+        ] {
+            let denied = g.check_command(action, own).unwrap_err();
+            assert!(
+                denied.0.contains("no permission to run the action"),
+                "{denied}"
+            );
+        }
+        // Editing the file is not running actions.
+        let editor = Permissions {
+            editor: vec![EditorAccess::Read, EditorAccess::Write],
+            ..Permissions::default()
+        };
+        let g = Guard {
+            plugin_id: "acme.tool",
+            granted: &editor,
+        };
+        assert!(g.check_command("ReformatCode", own).is_err());
+        assert!(g.check_command("GotoFile", own).is_ok());
+    }
+
+    #[test]
+    fn the_free_actions_exist_and_only_show_something() {
+        let catalog = forge_keymap::catalog();
+        for id in FREE_ACTIONS {
+            let action = catalog
+                .get(id)
+                .unwrap_or_else(|| panic!("{id} is no action"));
+            let shows = [
+                "Navigate",
+                "View",
+                "Window",
+                "Help",
+                "Edit/Find",
+                "Code/Folding",
+            ]
+            .iter()
+            .any(|g| action.group.starts_with(&format!("Main Menu/{g}")))
+                || *id == "ShowSettings";
+            assert!(shows, "{id} is in {}", action.group);
+            // What an alias leads to is the same action under Forge's name.
+            for alias in forge_keymap::catalog::aliases_of(id) {
+                assert!(
+                    ["search.everywhere", "settings.open"].contains(alias),
+                    "{id} leads to {alias}"
+                );
+            }
+        }
+        for id in [
+            "ActivateTerminalToolWindow",
+            "ReformatCode",
+            "Run",
+            "SaveAll",
+        ] {
+            assert!(!FREE_ACTIONS.contains(&id), "{id}");
         }
     }
 
@@ -466,6 +663,7 @@ mod tests {
             kinds,
             [
                 "process",
+                "commands",
                 "fs.write",
                 "network",
                 "fs.read",
@@ -473,14 +671,20 @@ mod tests {
                 "editor.read"
             ]
         );
-        assert_eq!(lines[1].risk, Risk::Low);
-        assert_eq!(lines[3].detail, "the open project (docs)");
+        assert_eq!(
+            (lines[1].detail.as_str(), lines[1].risk),
+            ("ReformatCode", Risk::High)
+        );
+        assert_eq!(lines[2].risk, Risk::Low);
+        assert_eq!(lines[4].detail, "the open project (docs)");
         let mut more = perms();
         more.network.push("upload.example.com".into());
         more.editor.push(EditorAccess::Write);
+        more.commands.push("Run".into());
         let new = added(&perms(), &more);
         assert_eq!(new.network, ["upload.example.com"]);
         assert_eq!(new.editor, [EditorAccess::Write]);
+        assert_eq!(new.commands, ["Run"]);
         assert!(added(&perms(), &perms()).is_empty());
         assert!(summary(&Permissions::default()).is_empty());
     }
