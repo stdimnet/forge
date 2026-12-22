@@ -178,7 +178,10 @@ forge://open?file=/home/me/shop/app/Models/User.php&line=42&column=5
 | `symbol` | | symbol to locate when no line is given |
 
 `forge:open?…` (without `//`) works too. Values are percent-decoded. Absurd line/column numbers
-and over-long paths are rejected. When `file` is the absolute path of a **folder**, Forge asks
+and over-long paths are rejected. On Windows a link opens no network path (`\\server\share\…`;
+WSL's `\\wsl.localhost\…` and `\\wsl$\…` are fine): Windows signs in to the server just to
+look at the path, and a link can come from any web page. Open such a file from the command
+line or File | Open instead. When `file` is the absolute path of a **folder**, Forge asks
 whether to open it as a project (a link can come from any web page), then opens it like
 File | Open (with the This Window / New Window question).
 
