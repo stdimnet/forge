@@ -175,12 +175,22 @@ pub struct HttpStarted {
     pub command_line: String,
 }
 
-/// `client.global` variables of the HTTP Client, kept for the IDE session like PHPStorm's.
+/// `client.global` variables of the HTTP Client, kept while the project is open like
+/// PHPStorm's.
 #[derive(Default)]
 pub struct HttpClientState {
     globals: Arc<Mutex<BTreeMap<String, String>>>,
     /// OAuth 2.0 tokens of the session (memory only).
     tokens: forge_scratches::oauth_client::TokenCache,
+}
+
+impl HttpClientState {
+    /// The project closes: the next one's requests and environment files, which may be
+    /// anyone's, name variables and tokens by the same short names (`token`, `dev`).
+    pub fn forget(&self) {
+        self.globals.lock().expect("globals lock").clear();
+        self.tokens.clear();
+    }
 }
 
 const ENV_FILE: &str = "http-client.env.json";
