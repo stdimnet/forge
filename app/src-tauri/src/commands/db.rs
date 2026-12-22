@@ -37,10 +37,17 @@ pub struct DbState {
 }
 
 impl DbState {
-    pub fn load() -> Self {
+    /// The data sources of a project in Safe Mode do not connect: the SQL they run on
+    /// connecting and the server that gets the stored password are the project's choice.
+    pub fn load(safe_mode: forge_trust::SafeMode) -> Self {
         Self {
             service: Arc::new({
-                let svc = DbService::new(forge_db::config::global_file(), Arc::new(KeyringStore));
+                let svc = DbService::new(forge_db::config::global_file(), Arc::new(KeyringStore))
+                    .with_project_hold(Arc::new(move || {
+                        safe_mode.is_on().then(|| {
+                            forge_trust::refusal("Connecting to the project's data sources")
+                        })
+                    }));
                 // Explorer models are cached per data source in the user cache dir.
                 match dirs::cache_dir() {
                     Some(d) => svc.with_cache_dir(d.join("forge").join("db-models")),

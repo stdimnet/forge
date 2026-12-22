@@ -33,6 +33,7 @@ pub fn run() {
     commands::project_windows::init_from_env();
     let app_state = AppState::new();
     let run_state = commands::run::RunState::new(&app_state);
+    let db_state = commands::db::DbState::load(app_state.safe_mode.clone());
 
     let mut builder = tauri::Builder::default();
     // A second `forge …` launch ("Open With → Forge", "Open Folder in Forge") is forwarded to
@@ -71,7 +72,7 @@ pub fn run() {
         .manage(commands::ai_editor::AiEditorState::default())
         .manage(commands::agent::AgentState::default())
         .manage(commands::agent_tasks::AgentTasksState::default())
-        .manage(commands::db::DbState::load())
+        .manage(db_state)
         .manage(commands::db_objects::DbObjectsState::default())
         .manage(commands::forges::ForgesState::load())
         .manage(commands::code_review::CodeReviewState::default())

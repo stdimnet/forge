@@ -311,8 +311,13 @@ struct Sources {
     transient: HashMap<String, String>,
 }
 
+/// Why the data sources of the project do not connect right now (`None`: they do).
+pub type ProjectHold = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+
 pub struct DbService {
     global_path: Option<PathBuf>,
+    /// Asked before a data source of the project connects (Safe Mode).
+    project_hold: Option<ProjectHold>,
     secrets: Arc<dyn SecretStore>,
     ssh: Arc<dyn SshConnector>,
     sources: Mutex<Sources>,
@@ -341,6 +346,7 @@ impl DbService {
     pub fn new(global_path: Option<PathBuf>, secrets: Arc<dyn SecretStore>) -> Self {
         let svc = Self {
             global_path,
+            project_hold: None,
             secrets,
             ssh: Arc::new(ForgeSsh::default()),
             sources: Mutex::default(),
@@ -362,6 +368,25 @@ impl DbService {
     pub fn with_ssh(mut self, ssh: Arc<dyn SshConnector>) -> Self {
         self.ssh = ssh;
         self
+    }
+
+    /// Ask `hold` before a data source of the project connects: while it gives a reason,
+    /// connecting fails with it. What such a data source runs on connecting (`initSql`),
+    /// the file it opens and the server that gets its password are the project's choice.
+    pub fn with_project_hold(mut self, hold: ProjectHold) -> Self {
+        self.project_hold = Some(hold);
+        self
+    }
+
+    fn check_allowed(&self, ds: &DataSource) -> DbResult<()> {
+        let hold = self.project_hold.as_ref();
+        match hold
+            .filter(|_| ds.scope == Scope::Project)
+            .and_then(|h| h())
+        {
+            Some(reason) => Err(DbError::Refused(reason)),
+            None => Ok(()),
+        }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Sources> {
@@ -489,7 +514,12 @@ impl DbService {
         }
         if let Some(g) = &self.global_path {
             match config::load_file(g, Scope::Global) {
-                Ok(l) => list.extend(l),
+                Ok(l) => {
+                    // Secrets are kept under the id: a project's file does not get to
+                    // name one of the user's own data sources and connect as it.
+                    list.retain(|p| !l.iter().any(|g| g.id == p.id));
+                    list.extend(l)
+                }
                 Err(e) => first_err = first_err.or(Some(e)),
             }
         }
@@ -704,6 +734,7 @@ impl DbService {
         extra: &SecretUpdate,
         accept_host_key: Option<String>,
     ) -> DbResult<(DbPool, Option<TunnelEndpoint>)> {
+        self.check_allowed(ds)?;
         let root = self.project_root();
         let ssh_secret = extra
             .ssh

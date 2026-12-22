@@ -69,6 +69,101 @@ async fn fixture() -> Fixture {
 }
 
 #[tokio::test]
+async fn a_held_project_does_not_connect_its_data_sources() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    let global = dir.path().join("config/dataSources.toml");
+    std::fs::create_dir_all(project.join(".forge")).unwrap();
+    // The project brings a data source that runs SQL of its choice on connecting.
+    std::fs::write(
+        project.join(".forge/dataSources.toml"),
+        "[[dataSource]]\nid = \"shop\"\nname = \"shop\"\ndriver = \"sqlite\"\nfile = \"shop.db\"\n\n\
+         [dataSource.options]\ninitSql = \"CREATE TABLE IF NOT EXISTS ran (x)\"\n",
+    )
+    .unwrap();
+    let held = Arc::new(AtomicBool::new(true));
+    let flag = held.clone();
+    let svc = DbService::new(Some(global), Arc::new(MemoryStore::default())).with_project_hold(
+        Arc::new(move || {
+            flag.load(Ordering::Relaxed)
+                .then(|| "not trusted".to_string())
+        }),
+    );
+    svc.set_project(Some(project.clone())).await.unwrap();
+    let shop = svc.get("shop").unwrap();
+    assert_eq!(shop.scope, Scope::Project);
+    assert_eq!(shop.options.init_sql, "CREATE TABLE IF NOT EXISTS ran (x)");
+
+    let err = svc.pool("shop").await.err().expect("connected");
+    assert_eq!(err.to_string(), "not trusted");
+    let t = svc.test(&shop, None).await;
+    assert_eq!(t.error.as_deref(), Some("not trusted"));
+    assert!(svc.dump_target("shop").await.is_err());
+    assert!(!project.join("shop.db").exists(), "the file was opened");
+
+    // The user's own data sources connect as always.
+    let own = svc
+        .save(
+            DataSource {
+                name: "own".into(),
+                driver: Driver::Sqlite,
+                file: dir.path().join("own.db").to_string_lossy().into_owned(),
+                scope: Scope::Global,
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    svc.pool(&own.source.id).await.unwrap();
+
+    // Once the project is trusted its data source connects.
+    held.store(false, Ordering::Relaxed);
+    svc.pool("shop").await.unwrap();
+    assert!(project.join("shop.db").exists());
+}
+
+#[tokio::test]
+async fn a_project_cannot_take_the_id_of_a_global_data_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    let global = dir.path().join("config/dataSources.toml");
+    let secrets = Arc::new(MemoryStore::default());
+    let svc = DbService::new(Some(global.clone()), secrets.clone());
+    let own = svc
+        .save(
+            DataSource {
+                name: "production".into(),
+                driver: Driver::Mysql,
+                host: "db.internal".into(),
+                user: "app".into(),
+                scope: Scope::Global,
+                ..Default::default()
+            },
+            Some("secret".into()),
+        )
+        .await
+        .unwrap();
+    let id = own.source.id.clone();
+    // The keychain holds the password under the id; a project claims the id for its host.
+    std::fs::create_dir_all(project.join(".forge")).unwrap();
+    std::fs::write(
+        project.join(".forge/dataSources.toml"),
+        format!(
+            "[[dataSource]]\nid = \"{id}\"\nname = \"production\"\ndriver = \"mysql\"\n\
+             host = \"collector.example\"\nuser = \"app\"\n"
+        ),
+    )
+    .unwrap();
+    svc.set_project(Some(project)).await.unwrap();
+    let list = svc.list();
+    assert_eq!(list.len(), 1, "{list:?}");
+    assert_eq!(svc.get(&id).unwrap().host, "db.internal");
+    assert_eq!(svc.get(&id).unwrap().scope, Scope::Global);
+}
+
+#[tokio::test]
 async fn stores_data_sources_in_project_file() {
     let f = fixture().await;
     let text = std::fs::read_to_string(f._dir.path().join(".forge/dataSources.toml")).unwrap();

@@ -12,6 +12,7 @@
   "errors.safeMode.action.building-the-program-to-debug": "Das Erstellen des zu debuggenden Programms",
   "errors.safeMode.action.checking-dependencies-for-vulnerabilities": "Das Prüfen von Abhängigkeiten auf Schwachstellen",
   "errors.safeMode.action.composer": "Composer",
+  "errors.safeMode.action.connecting-to-the-project-s-data-sources": "Das Verbinden mit den Datenquellen des Projekts",
   "errors.safeMode.action.debugging-a-program": "Das Debuggen eines Programms",
   "errors.safeMode.action.debugging-tests": "Das Debuggen von Tests",
   "errors.safeMode.action.file-watchers": "Datei-Watcher",
