@@ -4339,6 +4339,7 @@ dependencies = [
 name = "goforge-delve"
 version = "0.1.1-beta.4"
 dependencies = [
+ "forge-core",
  "forge-dap",
  "forge-debug",
  "forge-runtools",

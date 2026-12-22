@@ -482,7 +482,7 @@ pub async fn dotnet_templates(app: AppHandle) -> Result<TemplatesPayload> {
         let ctx = base_context(&state);
         let mut cmd = to_command_line(cmdline::template_list_command(&ctx), &backend.info().root);
         if is_local(&state) {
-            cmd.cwd = std::env::temp_dir();
+            cmd.cwd = forge_trust::neutral_dir();
         }
         let fallback = |error: String| TemplatesPayload {
             templates: common_templates(),
@@ -635,7 +635,8 @@ static FORMAT_SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::
 
 fn temp_dir(kind: &str) -> PathBuf {
     let n = FORMAT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    std::env::temp_dir().join(format!("forge-dotnet-{kind}-{}-{n}", std::process::id()))
+    forge_core::paths::private_temp_dir()
+        .join(format!("forge-dotnet-{kind}-{}-{n}", std::process::id()))
 }
 
 /// Reformat a C# / F# editor text with `dotnet format whitespace` (`dotnet.formatter =
@@ -779,7 +780,7 @@ pub fn dotnet_format_report(
     state: State<'_, AppState>,
 ) -> Result<Vec<FormatChange>> {
     let dir = PathBuf::from(&report_dir);
-    if report_dir.is_empty() || !dir.starts_with(std::env::temp_dir()) {
+    if report_dir.is_empty() || !dir.starts_with(forge_core::paths::private_temp_dir()) {
         return Ok(Vec::new());
     }
     let file = dir.join("format-report.json");
@@ -1061,6 +1062,6 @@ mod tests {
         assert!(affects_server("dotnet.roslyn.analysisScope"));
         assert!(affects_server("dotnet.solution"));
         assert!(!affects_server("dotnet.formatter"));
-        assert!(temp_dir("x").starts_with(std::env::temp_dir()));
+        assert!(temp_dir("x").starts_with(forge_core::paths::private_temp_dir()));
     }
 }

@@ -168,7 +168,7 @@ pub async fn js_debug_request(
             .test_frameworks()
             .cloned()
             .collect(),
-        report_dir: std::env::temp_dir()
+        report_dir: forge_core::paths::private_temp_dir()
             .join("forge-js-debug")
             .to_string_lossy()
             .into_owned(),

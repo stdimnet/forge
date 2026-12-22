@@ -244,10 +244,11 @@ pub fn refusal(what: &str) -> String {
 }
 
 /// A folder of the user's own to start programs in for an untrusted project, in place of
-/// the project's folder: an interpreter or a tool's launcher reads files of the folder it
-/// starts in (Python imports modules from it, rustup takes the toolchain from its
-/// `rust-toolchain.toml`). It is empty and lies in Forge's cache folder, whose parents are
-/// the user's, too; the home folder when it cannot be made.
+/// the project's folder, and for programs that belong to no project (installing a tool),
+/// in place of the shared temp folder: an interpreter or a tool's launcher reads files of
+/// the folder it starts in (Python imports modules from it, rustup takes the toolchain from
+/// its `rust-toolchain.toml`). It is empty and lies in Forge's cache folder, whose parents
+/// are the user's, too; the home folder when it cannot be made.
 pub fn neutral_dir() -> std::path::PathBuf {
     let made = dirs::cache_dir()
         .map(|d| d.join("forge").join("safe-mode"))

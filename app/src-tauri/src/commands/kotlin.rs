@@ -550,7 +550,14 @@ pub(crate) fn command_line(
                 } else {
                     vec![abs(file)]
                 };
-                app.output_jar = std::env::temp_dir()
+                // Built and then run: in a folder only the user writes to. A remote host has
+                // no such folder of this machine's user, there it is the temp folder.
+                let temp = if backend.info().is_local() {
+                    forge_core::paths::private_temp_dir()
+                } else {
+                    std::env::temp_dir()
+                };
+                app.output_jar = temp
                     .join("forge-kotlin")
                     .join(format!(
                         "{}.jar",
@@ -721,7 +728,7 @@ pub async fn kotlin_detekt(paths: Option<Vec<String>>, app: AppHandle) -> Result
                 if config.is_empty() {
                     config = auto_config.unwrap_or_default();
                 }
-                let report = std::env::temp_dir().join(format!(
+                let report = forge_core::paths::private_temp_dir().join(format!(
                     "forge-detekt-{}.sarif",
                     short_hash(&root.display().to_string())
                 ));

@@ -348,7 +348,7 @@ struct TempCopy(PathBuf);
 impl TempCopy {
     fn write(path: &str, text: &str) -> Option<Self> {
         let name = Path::new(path).file_name()?.to_string_lossy().into_owned();
-        let dir = std::env::temp_dir()
+        let dir = forge_core::paths::private_temp_dir()
             .join("forge-quality-tools")
             .join(format!(
                 "{}-{}",

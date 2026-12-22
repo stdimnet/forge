@@ -9,6 +9,18 @@
 
 use std::path::{Path, PathBuf};
 
+/// A folder for files Forge writes for a moment and then reads or runs (the program a
+/// debugger builds, a tool's report, a copy of unsaved text): `<cache dir>/forge/tmp`, which
+/// only the user writes to. The system temp folder is shared on Linux, and whoever makes
+/// `forge-…` there first decides what Forge finds in it. Falls back to that folder when the
+/// cache folder cannot be made.
+pub fn private_temp_dir() -> PathBuf {
+    dirs::cache_dir()
+        .map(|d| d.join("forge").join("tmp"))
+        .filter(|d| std::fs::create_dir_all(d).is_ok())
+        .unwrap_or_else(std::env::temp_dir)
+}
+
 /// [`std::fs::canonicalize`] without Windows' verbatim `\\?\` prefix (when the path means the
 /// same without it). Identical to the standard function on other platforms.
 pub fn canonicalize(path: impl AsRef<Path>) -> std::io::Result<PathBuf> {

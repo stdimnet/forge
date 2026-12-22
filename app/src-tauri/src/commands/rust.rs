@@ -242,7 +242,9 @@ pub fn rust_install_command(
     }
     .map_err(ForgeError::Other)?;
     let mut cmd = CommandLine::new(c.program).args(c.args);
-    cmd.cwd = std::env::temp_dir();
+    // A folder of the user's own: rustup's proxies follow a `rust-toolchain.toml` of the
+    // folder they start in or of one above it, and `/tmp` is everybody's.
+    cmd.cwd = forge_trust::neutral_dir();
     Ok(cmd)
 }
 

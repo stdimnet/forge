@@ -146,7 +146,7 @@ impl DebugAdapterDescriptor for DelveAdapter {
                 program.to_string()
             })
             .filter(|d| !d.is_empty());
-            // The binary goes to the temp folder, never into the project.
+            // The binary goes to Forge's own temp folder, never into the project.
             if arguments.get("output").is_none() && arguments["mode"] != "exec" {
                 arguments["output"] = json!(debug_binary(&r.title()));
             }
@@ -171,7 +171,8 @@ impl DebugAdapterDescriptor for DelveAdapter {
     }
 }
 
-/// Where Delve writes the program it builds: `<temp>/forge-delve/__debug_bin_<name>`.
+/// Where Delve writes the program it builds and then runs:
+/// `<cache dir>/forge/tmp/forge-delve/__debug_bin_<name>` (the folder is the user's own).
 pub fn debug_binary(name: &str) -> String {
     let safe: String = name
         .chars()
@@ -185,7 +186,7 @@ pub fn debug_binary(name: &str) -> String {
         .take(40)
         .collect();
     let exe = if cfg!(windows) { ".exe" } else { "" };
-    std::env::temp_dir()
+    forge_core::paths::private_temp_dir()
         .join("forge-delve")
         .join(format!("__debug_bin_{safe}{exe}"))
         .to_string_lossy()
