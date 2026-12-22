@@ -127,15 +127,16 @@ fn extract_zip_filtered(
         let mut file = zip
             .by_index(i)
             .map_err(|e| format!("broken archive: {e}"))?;
-        if !prefix.is_empty() {
-            let n = file.name().replace('\\', "/");
-            if !n.starts_with(&format!("{prefix}/")) {
-                continue;
-            }
+        let raw = file
+            .name()
+            .map_err(|e| format!("broken archive: {e}"))?
+            .replace('\\', "/");
+        if !prefix.is_empty() && !raw.starts_with(&format!("{prefix}/")) {
+            continue;
         }
         let name = file
             .enclosed_name()
-            .ok_or_else(|| format!("unsafe path in archive: {}", file.name()))?;
+            .ok_or_else(|| format!("unsafe path in archive: {raw}"))?;
         let Some(rel) = stripped(&name, strip)? else {
             continue;
         };

@@ -41,5 +41,5 @@ tracing = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
-russh = { version = "0.64", default-features = false, features = ["ring", "rsa", "flate2"] }
+russh = { version = "0.66", default-features = false, features = ["ring", "rsa", "flate2"] }
 tokio = { workspace = true, features = ["full"] }

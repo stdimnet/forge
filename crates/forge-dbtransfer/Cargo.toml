@@ -17,5 +17,5 @@ serde.workspace = true
 serde_json.workspace = true
 # Legacy encodings of CSV files (Apache-2.0 OR MIT).
 encoding_rs = "0.8"
-calamine = { version = "0.37", default-features = false, features = ["dates"], optional = true }
+calamine = { version = "0.40", default-features = false, features = ["dates"], optional = true }
 chrono = { version = "0.4", default-features = false, features = ["alloc"], optional = true }

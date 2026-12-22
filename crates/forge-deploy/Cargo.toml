@@ -45,4 +45,4 @@ forge-ports.workspace = true
 tempfile.workspace = true
 filetime = "0.2"
 tokio = { workspace = true, features = ["full"] }
-russh = { version = "0.64", default-features = false, features = ["ring", "rsa", "flate2"] }
+russh = { version = "0.66", default-features = false, features = ["ring", "rsa", "flate2"] }

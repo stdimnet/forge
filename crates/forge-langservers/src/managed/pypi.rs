@@ -116,7 +116,7 @@ pub fn extract_script(wheel: &[u8], name: &str) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("not a wheel: {e}"))?;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
-        let path = entry.name().to_string();
+        let path = entry.name().map_err(|e| e.to_string())?.into_owned();
         let mut parts = path.rsplit('/');
         let file = parts.next().unwrap_or("");
         let scripts = parts.next() == Some("scripts");

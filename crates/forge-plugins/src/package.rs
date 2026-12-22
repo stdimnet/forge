@@ -84,7 +84,10 @@ pub fn read_entries(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
         if entry.is_dir() {
             continue;
         }
-        let name = entry.name().replace('\\', "/");
+        let name = entry
+            .name()
+            .map_err(|e| format!("broken package: {e}"))?
+            .replace('\\', "/");
         if !is_package_path(&name) || entry.enclosed_name().is_none() {
             return Err(format!("unsafe path in package: {name}"));
         }
