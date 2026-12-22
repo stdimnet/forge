@@ -152,7 +152,9 @@ impl Policy {
         if !is_plain_relative(path) {
             return Err(Denied(format!("\"{path}\" is not a path in the project")));
         }
-        if path == ".git" || path.starts_with(".git/") || path.contains("/.git/") {
+        // At any depth: a `.git` file in a subfolder (a submodule, or one the guest creates)
+        // points git at a folder whose configuration it then obeys.
+        if path.split('/').any(|seg| seg.eq_ignore_ascii_case(".git")) {
             return Err(Denied("Git's internal files are not shared".into()));
         }
         if self.excludes.is_excluded(path) {
@@ -214,7 +216,8 @@ impl Policy {
 }
 
 /// A non-empty `/`-separated relative path without `.`/`..` segments, backslashes, drive
-/// letters or control characters.
+/// letters or control characters. A segment must not end in a dot or a space either:
+/// Windows drops those, so `package.json.` would be another name for `package.json`.
 pub fn is_plain_relative(path: &str) -> bool {
     !path.is_empty()
         && path.len() <= 4096
@@ -224,7 +227,7 @@ pub fn is_plain_relative(path: &str) -> bool {
         && !path.chars().any(char::is_control)
         && path
             .split('/')
-            .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
+            .all(|seg| !seg.is_empty() && !seg.ends_with(['.', ' ']))
 }
 
 #[cfg(test)]
@@ -356,6 +359,14 @@ mod tests {
             ".git",
             ".git/config",
             "vendor/pkg/.git/HEAD",
+            // A gitfile in a subfolder, and `.git` as other file systems open it.
+            "lib/.git",
+            "nested/.GIT",
+            ".Git/config",
+            ".git./config",
+            "package.json.",
+            "Makefile ",
+            ".husky./pre-commit",
             ".env",
             "config/.env.local",
             "storage/oauth-private.key",
