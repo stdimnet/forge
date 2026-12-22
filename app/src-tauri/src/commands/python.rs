@@ -226,7 +226,9 @@ pub(crate) fn through_serving(
 
 /// `python <args>` through the interpreter; refused in Safe Mode for an interpreter inside
 /// the project (a project `.venv` runs the project's `.pth` files and `sitecustomize`) or a
-/// Docker Compose service built from it.
+/// Docker Compose service built from it. In Safe Mode a local interpreter does not start
+/// in the project's folder either: `python -c "import debugpy"` would import the project's
+/// `debugpy.py`.
 pub(crate) fn python_command(
     state: &AppState,
     backend: &dyn Backend,
@@ -235,6 +237,9 @@ pub(crate) fn python_command(
 ) -> Result<CommandLine> {
     let mut cmd = CommandLine::new("python").args(args.iter().copied());
     cmd.env.insert("PYTHONIOENCODING".into(), "utf-8".into());
+    if state.safe_mode.is_on() && !interp.kind.is_remote() && backend.info().is_local() {
+        cmd.cwd = forge_trust::neutral_dir();
+    }
     let (cmd, _) = through(state, backend, interp, None, cmd)?;
     if state.safe_mode.is_on()
         && (cmd.args.iter().any(|a| a == "compose")
@@ -968,5 +973,40 @@ pub fn python_dependencies(request: DepFileRequest) -> DepFile {
         deps::pyproject(&request.content)
     } else {
         deps::requirements_txt(&request.content)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn safe_mode_starts_python_outside_the_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = forge_core::paths::canonicalize(dir.path())
+            .unwrap()
+            .join("shop");
+        std::fs::create_dir_all(&root).unwrap();
+        // `python -c "import debugpy"` in the project's folder would import this file.
+        std::fs::write(root.join("debugpy.py"), "raise SystemExit('ran')\n").unwrap();
+        let state = AppState::for_tests(dir.path().join("trusted-projects.toml"));
+        state.set_workspace(forge_core::Workspace::open(&root).unwrap());
+        assert!(state.safe_mode.is_on());
+        let backend = state.backend().unwrap();
+        let interp = PythonInterpreter::local("/usr/bin/python3");
+        let probe = ["-c", "import debugpy"];
+        let cmd = python_command(&state, backend.as_ref(), &interp, &probe).unwrap();
+        assert_eq!(cmd.program, "/usr/bin/python3");
+        assert!(!forge_core::paths::is_within(&root, &cmd.cwd), "{cmd:?}");
+        // An interpreter of the project is still refused.
+        let venv = PythonInterpreter::local(&root.join(".venv/bin/python").to_string_lossy());
+        assert!(python_command(&state, backend.as_ref(), &venv, &probe).is_err());
+        // A trusted project's interpreter starts in the project as before.
+        let mut store = forge_trust::TrustStore::default();
+        store.trust(&forge_trust::local_key(&root)).unwrap();
+        state.save_trust_store(&store).unwrap();
+        assert!(!state.refresh_safe_mode());
+        let cmd = python_command(&state, backend.as_ref(), &interp, &probe).unwrap();
+        assert_eq!(cmd.cwd, root);
     }
 }

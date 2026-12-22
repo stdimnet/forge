@@ -106,13 +106,6 @@ struct CachedStatus {
     status: RustStatus,
 }
 
-/// Where rustup's proxies (`rustc`, `rustfmt`) run for an untrusted project: not in its
-/// folder, where a `rust-toolchain.toml` picks the toolchain and `path = "…"` in it names
-/// a folder whose programs the proxies start.
-fn neutral_dir() -> PathBuf {
-    dirs::home_dir().unwrap_or_else(std::env::temp_dir)
-}
-
 /// The toolchain status of the project (local projects; remote ones get an empty status).
 pub(crate) fn status(state: &AppState, refresh: bool) -> RustStatus {
     let Ok(root) = state.project_root() else {
@@ -132,9 +125,10 @@ pub(crate) fn status(state: &AppState, refresh: bool) -> RustStatus {
             }
         }
     }
-    // In Safe Mode the status is the machine's, not what the project's toolchain file asks.
+    // In Safe Mode the status is the machine's, not what the project's toolchain file asks:
+    // `path = "…"` in a `rust-toolchain.toml` names the folder whose `rustc` the proxy runs.
     let dir = if safe_mode {
-        neutral_dir()
+        forge_trust::neutral_dir()
     } else {
         root.clone()
     };
@@ -657,7 +651,11 @@ pub async fn rust_format(
             config.as_deref(),
             &extra,
         ));
-        cmd.cwd = if safe_mode { neutral_dir() } else { root };
+        cmd.cwd = if safe_mode {
+            forge_trust::neutral_dir()
+        } else {
+            root
+        };
         cmd.env.insert("RUSTUP_AUTO_INSTALL".into(), "0".into());
         let out = capture(backend.as_ref(), &cmd, &content, FORMAT_TIMEOUT)?;
         match out.code {

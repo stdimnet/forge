@@ -243,6 +243,19 @@ pub fn refusal(what: &str) -> String {
     )
 }
 
+/// A folder of the user's own to start programs in for an untrusted project, in place of
+/// the project's folder: an interpreter or a tool's launcher reads files of the folder it
+/// starts in (Python imports modules from it, rustup takes the toolchain from its
+/// `rust-toolchain.toml`). It is empty and lies in Forge's cache folder, whose parents are
+/// the user's, too; the home folder when it cannot be made.
+pub fn neutral_dir() -> std::path::PathBuf {
+    let made = dirs::cache_dir()
+        .map(|d| d.join("forge").join("safe-mode"))
+        .filter(|d| std::fs::create_dir_all(d).is_ok());
+    made.or_else(dirs::home_dir)
+        .unwrap_or_else(std::env::temp_dir)
+}
+
 /// Where the target of an SSH terminal session (Tools | Start SSH Session…) comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
