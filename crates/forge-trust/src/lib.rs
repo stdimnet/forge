@@ -36,7 +36,10 @@ const REMOTE: &str = "ssh://";
 /// imports `svelte.config.js`, Twiggy runs the project's `bin/console` and ZLS its
 /// `build.zig`. Angular's server loads the project's TypeScript as well, Prisma's imports
 /// `prisma.config.ts`, texlab has latexmk evaluate the project's `.latexmkrc` (Perl), and
-/// basedpyright runs the `python` of a `.venv` in the project to ask for its version.
+/// basedpyright runs the `python` of a `.venv` in the project to ask for its version. The
+/// Lua server loads the Lua files a project's `.luarc.json` names as third-party addons,
+/// Deno installs npm packages with their scripts when a file is saved, and ty has uv build
+/// the dependencies a script's header names.
 pub const SERVERS_RUNNING_PROJECT_CODE: &[&str] = &[
     "vscode-eslint-language-server",
     "tailwindcss-language-server",
@@ -49,6 +52,9 @@ pub const SERVERS_RUNNING_PROJECT_CODE: &[&str] = &[
     "prisma-language-server",
     "texlab",
     "basedpyright",
+    "ty",
+    "lua-language-server",
+    "deno",
     "twiggy-language-server",
     "zls",
     "rust-analyzer",
@@ -821,6 +827,9 @@ mod tests {
             "prisma-language-server",
             "texlab",
             "basedpyright",
+            "ty",
+            "lua-language-server",
+            "deno",
         ] {
             assert!(server_runs_project_code(id), "{id}");
         }
