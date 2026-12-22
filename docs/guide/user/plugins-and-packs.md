@@ -105,6 +105,7 @@ Before a plugin is installed or updated, Forge shows what it may do, most sensit
 | Permission | Means |
 | --- | --- |
 | Start programs | run the named programs (for example `git`) in the project folder |
+| Run IDE actions | run the named actions as if you had chosen them (for example Reformat Code or Run). Without this permission a plugin runs only its own commands and actions that just show something: a tool window, a search popup, the settings |
 | Write files | write in the open project or only in the plugin's own data folder |
 | Connect to the internet | send requests to the named hosts only |
 | Edit the open file | change the text of the active editor |

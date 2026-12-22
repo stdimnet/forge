@@ -4355,7 +4355,9 @@ the keymap resolver.
   (refused in Safe Mode for plugins with `process` or project writes),
   `plugin_host_read_file`, `plugin_host_write_file` (project writes refused in Safe Mode),
   `plugin_host_fetch({ pluginId, request })`, `plugin_host_run` (always refused in Safe Mode),
-  `plugin_host_setting_get/set`, `marketplace_list({ query, refresh }) -> MarketplaceView`,
+  `plugin_host_check_command({ pluginId, action })` (asked before `forge.commands.execute`
+  runs an IDE action: the plugin's own commands, `forge_plugins::permissions::FREE_ACTIONS`
+  and the granted `permissions.commands` pass), `plugin_host_setting_get/set`, `marketplace_list({ query, refresh }) -> MarketplaceView`,
   `marketplace_install({ id, version? })` (download, size + SHA-256 + optional Ed25519 from
   `plugins.marketplace.trustedKeys`, listing must match the package), `marketplace_updates()`,
   `marketplace_token_status() -> { url, scope, set }`, `marketplace_token_set({ token? })`

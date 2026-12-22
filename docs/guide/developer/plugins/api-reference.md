@@ -89,7 +89,7 @@ export function activate(context: PluginContext): void | Promise<void>;
 | Call | Does |
 | --- | --- |
 | `register(id, handler)` | implement a contributed command |
-| `execute(id)` | run any action: a PHPStorm action id (`ReformatCode`) or a plugin command |
+| `execute(id)` | run one of the plugin's own commands or an IDE action by its PHPStorm action id. Actions that only show something (`GotoFile`, `ActivateProjectToolWindow`, `ShowSettings`) need no permission; every other one (`ReformatCode`, `Run`) must be listed in [`permissions.commands`](permissions.md#ide-actions) |
 
 ### `forge.statusBar`
 
