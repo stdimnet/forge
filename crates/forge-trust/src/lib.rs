@@ -396,7 +396,9 @@ pub fn parent_location(project: &str) -> Option<String> {
 /// `--require=/project/x.js`). Paths are compared with [`forge_core::paths::is_within`]:
 /// as written (verbatim prefixes, separators, `..`, letter case where the file system
 /// ignores it) and as this machine resolves them (symlinks, `/proc/self/root/…`). Remote
-/// roots are compared as written.
+/// roots are compared as written. A path below `/proc` or `/dev/fd` counts as the project's:
+/// what `/proc/self/cwd/tool` names depends on the process that opens it, and the program
+/// Forge starts runs in the project's folder.
 pub fn runs_project_program(root: &Path, program: &str, args: &[String]) -> bool {
     let inside = |p: &str| {
         let p = p.trim();
@@ -411,6 +413,9 @@ pub fn runs_project_program(root: &Path, program: &str, args: &[String]) -> bool
         if p.is_empty() || !(p.contains('/') || p.contains('\\')) {
             return false;
         }
+        if depends_on_the_process(p) {
+            return true;
+        }
         let path = if is_absolute(&p.replace('\\', "/")) {
             PathBuf::from(p)
         } else {
@@ -419,6 +424,25 @@ pub fn runs_project_program(root: &Path, program: &str, args: &[String]) -> bool
         forge_core::paths::is_within(root, &path)
     };
     inside(program) || args.iter().any(|a| inside(a))
+}
+
+/// Whether the absolute path `path` is below `/proc` or `/dev/fd` once `.` and `..` are
+/// taken out: such a name means something else in every process.
+fn depends_on_the_process(path: &str) -> bool {
+    if !path.starts_with('/') {
+        return false;
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            part => parts.push(part),
+        }
+    }
+    matches!(parts.as_slice(), ["proc", ..] | ["dev", "fd", ..])
 }
 
 /// Whether the catalog server `id` runs project code (see [`SERVERS_RUNNING_PROJECT_CODE`]).
@@ -715,6 +739,25 @@ mod tests {
         ));
         assert!(server_runs_project_code("rust-analyzer"));
         assert!(server_runs_project_code("typescript-language-server"));
+        // What these name depends on the process that opens them.
+        for program in [
+            "/proc/self/cwd/tool",
+            "/proc/1234/cwd/bin/ruby",
+            "/usr/../proc/self/cwd/tool",
+            "/dev/fd/3",
+        ] {
+            assert!(runs_project_program(root, program, &none), "{program}");
+        }
+        assert!(runs_project_program(
+            root,
+            "node",
+            &["--require=/proc/self/cwd/x.js".into()]
+        ));
+        assert!(!runs_project_program(
+            root,
+            "/usr/bin/php",
+            &["--log=/dev/null".into()]
+        ));
     }
 
     #[test]
