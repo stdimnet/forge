@@ -96,6 +96,19 @@ export async function createBuffer(): Promise<void> {
   }
 }
 
+/**
+ * What an HTTP Request run configuration sends: a project `file`, or one of your scratches.
+ * A file named like a scratch (`scratch://x.http`) is that scratch, never the project's
+ * file of this name: a scratch may read any file of this machine for its body, and a
+ * project's run configuration must not get its own text sent as one.
+ */
+export function httpRunSource(options: Record<string, string | undefined>): { file: string | null; scratch: string; source: string } {
+  const named = options.file ? scratchName(options.file) : null;
+  const file = options.file && named === null ? options.file : null;
+  const scratch = named ?? options.scratch ?? "";
+  return { file, scratch, source: file ?? scratchPath(scratch) };
+}
+
 /** Current text of a scratch: the open editor's (also unsaved), else the file's. */
 export async function scratchContent(name: string): Promise<string> {
   const tab = editor.tabs.find((t) => t.path === scratchPath(name));

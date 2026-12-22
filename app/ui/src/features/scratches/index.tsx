@@ -23,6 +23,7 @@ import {
   createBuffer,
   fileContent,
   httpEnvironment,
+  httpRunSource,
   isHttpPath,
   isScratchPath,
   refreshScratches,
@@ -30,7 +31,6 @@ import {
   runScratch,
   scratchContent,
   scratchName,
-  scratchPath,
 } from "./store";
 import { httpToolbar } from "./httpToolbar";
 import { openMenu } from "@/features/run/PopupMenu";
@@ -90,10 +90,8 @@ registerRunConfigurationType({
     { key: "file", label: t("common.file") },
   ],
   start: async (cfg, request) => {
-    const file = cfg.options?.file;
-    const scratch = cfg.options?.scratch ?? "";
+    const { file, scratch, source } = httpRunSource(cfg.options ?? {});
     const content = file ? await fileContent(file) : await scratchContent(scratch);
-    const source = file ?? scratchPath(scratch);
     // A Debug run (gutter menu, Shift+F9) carries the Xdebug environment: add the cookie.
     const debug = !!request.env?.XDEBUG_SESSION;
     return scratchesApi.httpRun(request.runId!, content, Number(cfg.options?.line ?? 0), httpEnvironment(), source, debug);
