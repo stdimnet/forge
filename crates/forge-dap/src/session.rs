@@ -21,7 +21,7 @@ use tokio::io::BufReader;
 use tokio::process::Child;
 use tokio::sync::Notify;
 
-use crate::adapter::{AdapterInfo, LaunchRequest, ResolvedLaunch};
+use crate::adapter::{AdapterInfo, LaunchMode, LaunchRequest, ResolvedLaunch};
 use crate::client::{DapClient, Incoming};
 use crate::codec::next_line_lossy;
 use crate::error::{DapError, DapResult};
@@ -408,7 +408,7 @@ impl DapSession {
                     "pathFormat": "path",
                     "supportsVariableType": true,
                     "supportsVariablePaging": false,
-                    "supportsRunInTerminalRequest": true,
+                    "supportsRunInTerminalRequest": self.starts_programs(),
                     "supportsMemoryReferences": true,
                     "supportsInvalidatedEvent": true,
                     "supportsMemoryEvent": true,
@@ -1014,7 +1014,14 @@ impl DapSession {
             "runInTerminal" => {
                 let args: RunInTerminalArgs =
                     serde_json::from_value(r.arguments.clone()).unwrap_or_default();
-                let result = self.run_in_terminal(&args);
+                let result = if self.starts_programs() {
+                    self.run_in_terminal(&args)
+                } else {
+                    Err(DapError::Other(
+                        "runInTerminal is only available to a session that launches a program"
+                            .into(),
+                    ))
+                };
                 let (ok, body, msg) = match result {
                     Ok(pid) => (true, json!({ "processId": pid }), None),
                     Err(e) => (false, Value::Null, Some(e.to_string())),
@@ -1046,6 +1053,14 @@ impl DapSession {
                     .await;
             }
         }
+    }
+
+    /// Whether the adapter may ask Forge to start the debuggee (`runInTerminal`): only when
+    /// the session launches a program. A session that attaches talks to a debugger that
+    /// already runs, maybe on another machine and chosen by a run configuration of the
+    /// project; it has no program for Forge to start here.
+    fn starts_programs(&self) -> bool {
+        matches!(self.request.mode, LaunchMode::Launch)
     }
 
     /// `runInTerminal`: start the debuggee; its output goes to the debug console.
