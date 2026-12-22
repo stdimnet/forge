@@ -34,7 +34,9 @@ const REMOTE: &str = "ssh://";
 /// project's Bundler, Gradle, Maven or MSBuild files. The TypeScript servers (and Vue's and
 /// Astro's, which sit on them) run the TypeScript of the project's `node_modules`, Svelte's
 /// imports `svelte.config.js`, Twiggy runs the project's `bin/console` and ZLS its
-/// `build.zig`.
+/// `build.zig`. Angular's server loads the project's TypeScript as well, Prisma's imports
+/// `prisma.config.ts`, texlab has latexmk evaluate the project's `.latexmkrc` (Perl), and
+/// basedpyright runs the `python` of a `.venv` in the project to ask for its version.
 pub const SERVERS_RUNNING_PROJECT_CODE: &[&str] = &[
     "vscode-eslint-language-server",
     "tailwindcss-language-server",
@@ -43,6 +45,10 @@ pub const SERVERS_RUNNING_PROJECT_CODE: &[&str] = &[
     "vue-language-server",
     "astro-ls",
     "svelteserver",
+    "ngserver",
+    "prisma-language-server",
+    "texlab",
+    "basedpyright",
     "twiggy-language-server",
     "zls",
     "rust-analyzer",
@@ -810,6 +816,16 @@ mod tests {
         ));
         assert!(server_runs_project_code("rust-analyzer"));
         assert!(server_runs_project_code("typescript-language-server"));
+        for id in [
+            "ngserver",
+            "prisma-language-server",
+            "texlab",
+            "basedpyright",
+        ] {
+            assert!(server_runs_project_code(id), "{id}");
+        }
+        // Pyright asks the interpreter of the settings or the `PATH`, never the project's.
+        assert!(!server_runs_project_code("pyright"));
         // What these name depends on the process that opens them.
         for program in [
             "/proc/self/cwd/tool",
