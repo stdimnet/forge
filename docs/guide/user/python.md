@@ -225,7 +225,7 @@ Python tests run in the shared [test runner](testing.md): gutter icons, the test
 
 All of them run through the configuration's or the project's interpreter, including Docker,
 Docker Compose, SSH and WSL interpreters, and on a configuration's [run target](run-targets.md).
-Report files go to the system temp folder, or to `.forge/test-reports/<run>` in the project
+Report files go to Forge's cache folder, or to `.forge/test-reports/<run>` in the project
 when the interpreter or target is remote, and are read and removed when the run ends.
 
 ## Debugging with debugpy
