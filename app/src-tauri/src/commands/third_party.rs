@@ -111,6 +111,13 @@ fn inspect(state: &AppState, package: &Package) -> Result<Inspection> {
             package.manifest.id
         )));
     }
+    let conflict = forge_plugins::store::namespace_conflict(
+        &state.plugins.read().expect("plugins lock poisoned"),
+        &package.manifest.id,
+    );
+    if let Some(reason) = conflict {
+        return Err(err(reason));
+    }
     let new = installed
         .as_ref()
         .map(|p| permissions::added(&p.granted, &package.manifest.permissions))

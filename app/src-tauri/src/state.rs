@@ -105,8 +105,14 @@ impl AppState {
             })
             .unwrap_or_default();
         for p in &third_party {
+            // A plugin owns the settings below its id: never ones of Forge or another plugin.
+            let id = &p.manifest.id;
+            if let Some(reason) = forge_plugins::store::namespace_conflict(&registry, id) {
+                tracing::warn!("plugin {id} not loaded: {reason}");
+                continue;
+            }
             if let Err(e) = registry.register_descriptor(forge_plugins::store::descriptor(p)) {
-                tracing::warn!("plugin {} not loaded: {e}", p.manifest.id);
+                tracing::warn!("plugin {id} not loaded: {e}");
             }
         }
         let safe_mode = forge_trust::SafeMode::default();
