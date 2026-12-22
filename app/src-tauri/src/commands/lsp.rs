@@ -170,7 +170,8 @@ fn current_or_create<T>(
 
 /// Refuses, in Safe Mode, language servers that would run project code: binaries inside
 /// the project (`node_modules/.bin`, `vendor/bin`) and servers that execute project files
-/// (`forge_trust::SERVERS_RUNNING_PROJECT_CODE`). Other servers start as usual.
+/// (`forge_trust::SERVERS_RUNNING_PROJECT_CODE`). Other servers start as usual, clangd
+/// without the compilers it would query (`forge_trust::safe_server_args`).
 struct SafeModeLauncher {
     inner: Arc<dyn forge_lsp::ServerLauncher>,
     safe_mode: forge_trust::SafeMode,
@@ -207,6 +208,17 @@ impl forge_lsp::ServerLauncher for SafeModeLauncher {
                     "The language server {name}"
                 ))))
             });
+        }
+        if self.safe_mode.is_on() {
+            if let Some(args) =
+                forge_trust::safe_server_args(&config.id, &config.command, &config.args)
+            {
+                let held = LspServerConfig {
+                    args,
+                    ..config.clone()
+                };
+                return Box::pin(async move { self.inner.launch(&held, root).await });
+            }
         }
         self.inner.launch(config, root)
     }

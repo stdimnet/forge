@@ -463,6 +463,37 @@ pub fn server_runs_project_code(id: &str) -> bool {
     SERVERS_RUNNING_PROJECT_CODE.contains(&id)
 }
 
+/// The arguments the language server `command` starts with in Safe Mode, when they are
+/// not `args`. clangd runs the compilers its `--query-driver` names to ask them for their
+/// include paths, with the `-specs=` file a project's `.clangd` adds to the command line,
+/// and such a file tells GCC which programs to run. Without the option clangd runs no
+/// compiler.
+pub fn safe_server_args(id: &str, command: &str, args: &[String]) -> Option<Vec<String>> {
+    let program = split(&normalize(command))
+        .1
+        .rsplit('/')
+        .next()?
+        .to_ascii_lowercase();
+    if id != "clangd" && !program.starts_with("clangd") {
+        return None;
+    }
+    // LLVM takes one or two dashes, and the value after `=` or as the next argument.
+    let names_option = |a: &str| matches!(a, "-query-driver" | "--query-driver");
+    let mut kept = Vec::with_capacity(args.len());
+    let mut value_follows = false;
+    for arg in args {
+        if std::mem::take(&mut value_follows) {
+            continue;
+        }
+        match arg.split_once('=') {
+            Some((name, _)) if names_option(name) => {}
+            None if names_option(arg) => value_follows = true,
+            _ => kept.push(arg.clone()),
+        }
+    }
+    (kept.len() != args.len()).then_some(kept)
+}
+
 fn absolute_key(path: &str) -> Result<String> {
     let key = normalize(path);
     if is_absolute(split(&key).1) {
@@ -528,6 +559,32 @@ fn same(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clangd_queries_no_compiler_in_safe_mode() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let given = args(&[
+            "--background-index",
+            "--query-driver=/usr/bin/gcc,/usr/bin/g++",
+            "-query-driver",
+            "/usr/bin/**",
+            "--clang-tidy",
+        ]);
+        let kept = Some(args(&["--background-index", "--clang-tidy"]));
+        assert_eq!(safe_server_args("clangd", "/usr/bin/clangd", &given), kept);
+        // Also a clangd the user registered under another id.
+        assert_eq!(
+            safe_server_args("my-cpp", r"C:\LLVM\bin\clangd.exe", &given),
+            kept
+        );
+        assert_eq!(safe_server_args("my-cpp", "clangd-19", &given), kept);
+        // Nothing to take away, or another server.
+        assert_eq!(
+            safe_server_args("clangd", "clangd", &args(&["--clang-tidy"])),
+            None
+        );
+        assert_eq!(safe_server_args("gopls", "/usr/bin/gopls", &given), None);
+    }
 
     #[test]
     fn ssh_sessions_to_project_servers_ask_in_safe_mode() {
