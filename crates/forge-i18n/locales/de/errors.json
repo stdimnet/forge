@@ -15,6 +15,7 @@
   "errors.safeMode.action.debugging-a-program": "Das Debuggen eines Programms",
   "errors.safeMode.action.debugging-tests": "Das Debuggen von Tests",
   "errors.safeMode.action.file-watchers": "Datei-Watcher",
+  "errors.safeMode.action.git": "Git",
   "errors.safeMode.action.listing-the-tool-s-commands": "Das Auflisten der Befehle des Tools",
   "errors.safeMode.action.loading-rake-tasks-rake-tasks": "Das Laden von Rake-Aufgaben (rake --tasks)",
   "errors.safeMode.action.loading-the-cargo-project-cargo-metadata": "Das Laden des Cargo-Projekts (cargo metadata)",

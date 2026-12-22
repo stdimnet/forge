@@ -28,6 +28,8 @@ pub struct AppState {
     pub trust_path: Option<PathBuf>,
     /// Installed third-party plugins (`<data dir>/forge/plugins`).
     pub plugin_store: Option<forge_plugins::PluginStore>,
+    /// The folders git is kept out of for this window (see [`AppState::hold_git`]).
+    git_hold: std::sync::Mutex<Vec<PathBuf>>,
 }
 
 impl Default for AppState {
@@ -48,6 +50,7 @@ impl Default for AppState {
             safe_mode,
             trust_path: None,
             plugin_store: None,
+            git_hold: std::sync::Mutex::default(),
         }
     }
 }
@@ -132,6 +135,7 @@ impl AppState {
             safe_mode,
             trust_path: forge_trust::TrustStore::default_path(),
             plugin_store,
+            git_hold: std::sync::Mutex::default(),
         };
         let mut disabled: Vec<String> = state
             .read_settings()
@@ -230,7 +234,7 @@ impl AppState {
                 None
             }
         };
-        self.switch_project(|| {
+        self.switch_project(Some(ws.root().to_path_buf()), || {
             if let Err(e) = self.write_settings().load_project(ws.root()) {
                 tracing::warn!("project settings not loaded: {e}");
             }
@@ -244,17 +248,39 @@ impl AppState {
     /// tool, a queued language server start) may already see the new project's settings
     /// with the old project's trust, so it must be refused. Afterwards Safe Mode follows the
     /// new project's trust.
-    fn switch_project(&self, install: impl FnOnce()) {
+    fn switch_project(&self, next: Option<PathBuf>, install: impl FnOnce()) {
         self.safe_mode.set(true);
+        // Git stays out of the new project's folder, too, until its trust is known.
+        let mut held = self.git_hold.lock().expect("git hold poisoned").clone();
+        held.extend(next);
+        self.hold_git(held);
         install();
         self.refresh_safe_mode();
+    }
+
+    /// Run git in none of `roots`, and again in every other folder this window kept it out
+    /// of. Git obeys the configuration of the repository it runs in (`.git/config` names
+    /// programs it starts by itself), so running it in an untrusted project would run what
+    /// the project chose ([`forge_vcs::refuse_git_in`]).
+    fn hold_git(&self, roots: Vec<PathBuf>) {
+        let mut held = self.git_hold.lock().expect("git hold poisoned");
+        for root in held.iter().filter(|r| !roots.contains(r)) {
+            forge_vcs::allow_git_in(root);
+        }
+        let reason = forge_trust::refusal("Git");
+        for root in roots.iter().filter(|r| !held.contains(r)) {
+            forge_vcs::refuse_git_in(root, &reason);
+        }
+        *held = roots;
     }
 
     /// Open a project on a remote host. Its `.forge/settings.toml` is read and written on the
     /// host. Blocks while the host answers (call off the async runtime).
     pub fn set_remote_project(&self, backend: Arc<dyn Backend>) {
         let files = Arc::new(BackendFiles(backend.clone()));
-        self.switch_project(|| {
+        // A guest's git runs on the host, under the host's rules for the guest.
+        let root = (backend.info().collab.is_none()).then(|| backend.info().root.clone());
+        self.switch_project(root, || {
             {
                 let mut settings = self.write_settings();
                 if let Err(e) = settings.load_project_files(files) {
@@ -275,7 +301,7 @@ impl AppState {
 
     /// Close the open project (a Code With Me session ended).
     pub fn close_project(&self) {
-        self.switch_project(|| {
+        self.switch_project(None, || {
             self.write_settings().close_project();
             *self.workspace.write().expect("workspace lock poisoned") = None;
             *self.backend.write().expect("backend lock poisoned") = None;
@@ -352,11 +378,15 @@ impl AppState {
     /// A Code With Me guest is always in Safe Mode: the host's project is not this
     /// machine's to trust, and nothing of it runs here (the host runs what the guest may run).
     pub fn refresh_safe_mode(&self) -> bool {
-        let on = self
-            .project_info()
-            .is_some_and(|info| needs_safe_mode(&info, &self.trust_store()));
+        let info = self.project_info();
+        let on = info
+            .as_ref()
+            .is_some_and(|info| needs_safe_mode(info, &self.trust_store()));
         let was = self.safe_mode.is_on();
         self.safe_mode.set(on);
+        // A guest's git runs on the host, under the host's rules for the guest.
+        let untrusted = info.filter(|info| on && info.collab.is_none());
+        self.hold_git(untrusted.map(|info| info.root).into_iter().collect());
         if was != on {
             // What the project's settings file decides depends on its trust.
             self.read_settings().project_trust_changed();
@@ -563,6 +593,44 @@ mod tests {
         // Back to A.
         state.set_workspace(forge_core::Workspace::open(&trusted).unwrap());
         assert!(!state.safe_mode.is_on());
+    }
+
+    #[test]
+    fn git_does_not_run_in_an_untrusted_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = forge_core::paths::canonicalize(dir.path())
+            .unwrap()
+            .join("shop");
+        std::fs::create_dir_all(&root).unwrap();
+        let init = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .unwrap();
+        assert!(init.success());
+        let state = AppState {
+            trust_path: Some(dir.path().join("trusted-projects.toml")),
+            ..AppState::default()
+        };
+        state.set_workspace(forge_core::Workspace::open(&root).unwrap());
+        assert!(state.safe_mode.is_on());
+        // Git would obey the repository's own configuration (`core.fsmonitor`, filters).
+        let err = state.backend().unwrap().repo().map(|_| ()).unwrap_err();
+        assert!(err.to_string().contains("Safe Mode"), "{err}");
+        // Trusting the project lets git in; closing an untrusted one releases its folder.
+        let mut store = forge_trust::TrustStore::default();
+        store.trust(&forge_trust::local_key(&root)).unwrap();
+        state.save_trust_store(&store).unwrap();
+        assert!(!state.refresh_safe_mode());
+        assert!(state.backend().unwrap().repo().is_ok());
+        state
+            .save_trust_store(&forge_trust::TrustStore::default())
+            .unwrap();
+        assert!(state.refresh_safe_mode());
+        let backend = state.backend().unwrap();
+        assert!(backend.repo().is_err());
+        state.close_project();
+        assert!(backend.repo().is_ok());
     }
 
     #[test]

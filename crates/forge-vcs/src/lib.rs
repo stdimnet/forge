@@ -59,7 +59,8 @@ pub use worktree::{NewWorktree, Worktree};
 pub use changelists::{Changelist, ChangelistFile, ChangelistView, Changelists};
 #[cfg(feature = "git")]
 pub use cmd::{
-    git_binary, set_git_program, GitBytesOutput, GitExec, GitOutput, GitRequest, LocalGit,
+    allow_git_in, git_binary, refuse_git_in, set_git_program, GitBytesOutput, GitExec, GitOutput,
+    GitRequest, LocalGit,
 };
 pub use hunks::ChangeHunk;
 pub use ops::{MergeOptions, OperationAction, PullOptions, RebaseOptions, ResetMode, TagOptions};

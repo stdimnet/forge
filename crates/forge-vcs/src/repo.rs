@@ -83,6 +83,8 @@ impl Repo {
     /// (e.g. on the remote host where `workspace_root` lives).
     pub fn open_with(workspace_root: impl AsRef<Path>, exec: Arc<dyn GitExec>) -> Result<Self> {
         let dir = workspace_root.as_ref();
+        // Also for a project on another host, where `exec` runs git.
+        crate::cmd::check_allowed(dir)?;
         let out = run_raw(
             exec.as_ref(),
             dir,

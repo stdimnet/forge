@@ -73,6 +73,10 @@ fn store_changed(app: &AppHandle) {
             // Registers the language servers again.
             crate::commands::project::emit_detection(app);
         }
+        // Git is refused in an untrusted project: the views read the repository (again).
+        if let Err(e) = app.emit(crate::commands::git::CHANGED_EVENT, ()) {
+            tracing::warn!("cannot emit {}: {e}", crate::commands::git::CHANGED_EVENT);
+        }
     }
     crate::lifecycle::trust_changed(app);
     if let Err(e) = app.emit(TRUST_CHANGED_EVENT, status(&state)) {
