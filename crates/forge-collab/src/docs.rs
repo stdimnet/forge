@@ -16,6 +16,7 @@ use yrs::{
     Update,
 };
 
+use crate::permissions::{Denied, Policy};
 use crate::presence::{caret_color, selection_color, Participant, ParticipantId};
 use crate::protocol::{DocId, SaveState, ViewOnly};
 use crate::textdiff;
@@ -91,6 +92,10 @@ pub struct SharedDoc {
     /// Read-only for everyone: too large to co-edit, or binary. Nobody edits or saves it; it
     /// follows the file on disk.
     pub view: Option<ViewOnly>,
+    /// The file's name in the project when it is not `path`: `path` is a link to it, or
+    /// another spelling of it on a file system that ignores case. What a guest may change
+    /// is decided for both names.
+    pub real: Option<String>,
 }
 
 impl SharedDoc {
@@ -120,6 +125,7 @@ impl SharedDoc {
             clients: HashMap::new(),
             conflict: None,
             view: None,
+            real: None,
         }
     }
 
@@ -127,6 +133,25 @@ impl SharedDoc {
     pub fn with_view(mut self, view: Option<ViewOnly>) -> Self {
         self.view = view;
         self
+    }
+
+    /// The document of a file whose real name is `real` (see [`SharedDoc::real`]).
+    pub fn with_real(mut self, real: Option<String>) -> Self {
+        self.real = real.filter(|r| !r.is_empty() && *r != self.path);
+        self
+    }
+
+    /// Why a guest with these rules may not change the file, if so: both of its names must
+    /// be ones the guest may write.
+    pub fn write_denied(&self, policy: &Policy) -> Option<Denied> {
+        policy
+            .check_write_path(&self.path)
+            .and_then(|()| {
+                self.real
+                    .as_deref()
+                    .map_or(Ok(()), |r| policy.check_write_path(r))
+            })
+            .err()
     }
 
     /// The whole document as one update (for participants opening it).

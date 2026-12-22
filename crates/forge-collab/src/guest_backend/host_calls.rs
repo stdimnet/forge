@@ -425,6 +425,13 @@ async fn blocking<T: Send + 'static>(
         .map_err(|e| format!("The host failed to answer: {e}"))?
 }
 
+/// The name the file system has for `rel` when the project is on this machine and the name
+/// can be told (see [`SharedDoc::real`]).
+pub(crate) fn real_name(backend: &dyn Backend, rel: &str) -> Option<String> {
+    let policy = Policy::new(Permissions::READ_ONLY, Excludes::default());
+    Gate::new(backend, &policy).real_path(rel).ok().flatten()
+}
+
 /// Everything a file call may touch, resolved against one guest's policy.
 struct Gate<'a> {
     backend: &'a dyn Backend,
@@ -477,8 +484,31 @@ impl<'a> Gate<'a> {
     /// treated as what it points to. A no-op for projects the host itself reaches over SSH:
     /// their symlinks cannot be resolved from here.
     fn verify(&self, rel: &str) -> Result<(), String> {
+        match self.real_path(rel)? {
+            Some(real) if !real.is_empty() => {
+                self.policy.check_path(&real).map_err(|d| d.to_string())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// [`Gate::verify`] for a change: the real name must also be one the guest may write,
+    /// so a link to `package.json`, or another spelling of it, is as protected as the file.
+    fn verify_write(&self, rel: &str) -> Result<(), String> {
+        match self.real_path(rel)? {
+            Some(real) if !real.is_empty() => self
+                .policy
+                .check_write_path(&real)
+                .map_err(|d| d.to_string()),
+            _ => Ok(()),
+        }
+    }
+
+    /// `rel` as the file system names it, relative to the project (`""`: the project
+    /// folder itself). `None` for a project that is not on this machine.
+    fn real_path(&self, rel: &str) -> Result<Option<String>, String> {
         let Some(root) = &self.root else {
-            return Ok(());
+            return Ok(None);
         };
         let outside = || "The path is outside the project.".to_string();
         let abs = self.backend.resolve(rel).map_err(|e| self.msg(e))?;
@@ -512,12 +542,7 @@ impl<'a> Gate<'a> {
             .map(|c| c.as_os_str().to_string_lossy())
             .collect::<Vec<_>>()
             .join("/");
-        if !real_rel.is_empty() {
-            self.policy
-                .check_path(&real_rel)
-                .map_err(|d| d.to_string())?;
-        }
-        Ok(())
+        Ok(Some(real_rel))
     }
 
     fn file_size_ok(&self, rel: &str, limit: u64) -> Result<(), String> {
@@ -638,7 +663,7 @@ impl<'a> Gate<'a> {
                 enc(&ByteBuf::from(b.read_bytes(&path).map_err(e)?))
             }
             HostCall::WriteBytes { path, bytes } => {
-                self.verify(&path)?;
+                self.verify_write(&path)?;
                 enc(&b.write_bytes(&path, &bytes).map_err(e)?)
             }
             HostCall::ReadOptional { path } => {
@@ -647,25 +672,25 @@ impl<'a> Gate<'a> {
                 enc(&b.read_optional(&path).map_err(e)?)
             }
             HostCall::WriteFile { path, contents } => {
-                self.verify(&path)?;
+                self.verify_write(&path)?;
                 enc(&b.write_file(&path, &contents).map_err(e)?)
             }
             HostCall::CreateFile { path } => {
-                self.verify(&path)?;
+                self.verify_write(&path)?;
                 enc(&b.create_file(&path).map_err(e)?)
             }
             HostCall::CreateDir { path } => {
-                self.verify(&path)?;
+                self.verify_write(&path)?;
                 enc(&b.create_dir(&path).map_err(e)?)
             }
             HostCall::Rename { from, to } => {
-                self.verify(&from)?;
-                self.verify(&to)?;
+                self.verify_write(&from)?;
+                self.verify_write(&to)?;
                 self.check_folder(&from, Some(&to))?;
                 enc(&b.rename(&from, &to).map_err(e)?)
             }
             HostCall::Delete { path } => {
-                self.verify(&path)?;
+                self.verify_write(&path)?;
                 self.check_folder(&path, None)?;
                 enc(&b.delete(&path).map_err(e)?)
             }
@@ -997,9 +1022,11 @@ impl Gate<'_> {
                 self.verify(template)?;
             }
             self.policy.check_path(&f.path).map_err(denied)?;
-            self.verify(&f.path)?;
             if write && !f.exists {
                 self.policy.check_write_path(&f.path).map_err(denied)?;
+                self.verify_write(&f.path)?;
+            } else {
+                self.verify(&f.path)?;
             }
         }
         if write {
@@ -1264,15 +1291,12 @@ impl HostSession {
         let (GuestMessage::DocUpdate { doc, .. } | GuestMessage::DocSave { doc, .. }) = msg else {
             return None;
         };
-        let (path, view) = self
-            .state()
-            .docs
-            .get(doc)
-            .map(|d| (d.path.clone(), d.view))?;
-        if let Some(view) = view {
-            return Some(crate::permissions::Denied(view_only_reason(&path, view)));
+        let st = self.state();
+        let d = st.docs.get(doc)?;
+        if let Some(view) = d.view {
+            return Some(crate::permissions::Denied(view_only_reason(&d.path, view)));
         }
-        policy.check_write_path(&path).err()
+        d.write_denied(policy)
     }
 
     /// Make sure the shared document of `path` exists for a guest who opens it: created from
@@ -1280,23 +1304,33 @@ impl HostSession {
     /// (symlinks resolved, hidden files refused). Files over the co-editing limit and binary
     /// files become view-only documents; files over [`MAX_VIEW_SIZE`] are refused.
     pub(crate) async fn ensure_doc(&self, policy: &Policy, path: &str) -> Result<(), String> {
-        if self.state().by_path.contains_key(path) {
-            return Ok(());
-        }
+        let open = self.state().by_path.contains_key(path);
         let backend = self.backend.clone();
         let (limit, policy_c, rel) = (self.max_file_size, policy.clone(), path.to_string());
         let file = blocking(move || {
             let gate = Gate::new(&*backend, &policy_c);
+            // Also for a document somebody has open: the host's own tab may be a link to a
+            // file this guest may not see.
             gate.verify(&rel)?;
-            read_shared(&*backend, &rel, limit).map_err(|e| gate.msg(e))
+            if open {
+                return Ok(None);
+            }
+            let real = gate.real_path(&rel)?;
+            let file = read_shared(&*backend, &rel, limit).map_err(|e| gate.msg(e))?;
+            Ok(Some((file, real)))
         })
         .await?;
+        let Some((file, real)) = file else {
+            return Ok(());
+        };
         let mut st = self.state();
         if !st.by_path.contains_key(path) {
             let id = DocId(st.next_doc);
             st.next_doc += 1;
             st.by_path.insert(path.to_string(), id);
-            let doc = SharedDoc::new(id, path.to_string(), &file.text, None).with_view(file.view);
+            let doc = SharedDoc::new(id, path.to_string(), &file.text, None)
+                .with_view(file.view)
+                .with_real(real);
             st.docs.insert(id, doc);
         }
         Ok(())
