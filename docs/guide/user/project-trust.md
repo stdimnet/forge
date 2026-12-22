@@ -82,6 +82,7 @@ blocked even if a plugin or the UI tries to start them:
 | Data sources stored in the project (`.forge/dataSources.toml`) | do not connect (a data source runs its start-up SQL on connecting and gets the stored password); your global data sources connect as usual |
 | Rust toolchain status, rustfmt | read for your default toolchain: the project's `rust-toolchain.toml` is not followed |
 | Python probes (debugpy, ipykernel, interpreter details) | run outside the project's folder, so no module of the project is imported, also for a remote project and for an interpreter in WSL or behind SSH; an interpreter inside the project (`.venv`) is not run |
+| PHP interpreter details (Reload and Show phpinfo in the Interpreters dialog) | asked outside the project's folder; a PHP inside the project is not run |
 | Gradle / Maven sync, Reload sbt Project | refused (the build definition is project code) |
 | Groovy scripts, sbt tasks, Android App runs (build, `adb install`, launch) | not started (they are run configurations) |
 | Actions on Save: Biome, ESLint, Stylelint, Prettier, Rector, PHP CS Fixer, phpcbf, Laravel Pint | not run |
