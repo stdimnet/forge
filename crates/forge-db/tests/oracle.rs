@@ -12,6 +12,10 @@ use forge_db::{DataSource, Driver};
 use serde_json::json;
 
 const FAKE: &str = r#"#!/bin/sh
+case " $* " in
+  *" -R 3 "*) ;;
+  *) echo "ERROR:"; echo "started without -R 3"; exit 1 ;;
+esac
 input=$(cat)
 case "$input" in
   *'CONNECT "hr"/"tiger"@"//127.0.0.1:1521/FREEPDB1"'*) ;;
@@ -107,4 +111,17 @@ async fn runs_statements_through_sqlplus() {
     let mut conn = bad.acquire().await.unwrap();
     let err = conn.server_version().await.unwrap_err();
     assert!(err.to_string().contains("ORA-01017"), "{err}");
+
+    // A second line in the script's CONNECT line would be a command of the client.
+    let mut two_lines = ds.clone();
+    two_lines.user = "hr\nHOST id".into();
+    let spec = ConnectSpec {
+        ds: &two_lines,
+        password: Some("tiger"),
+        tls: TlsMaterial::default(),
+        tls_host: ds.host.clone(),
+        root: None,
+    };
+    let refused = OraclePool::with_tool(&spec, dir.path().join("sqlplus"), Tool::SqlPlus);
+    assert!(refused.is_err());
 }

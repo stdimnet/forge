@@ -66,6 +66,19 @@ pub struct OraclePool {
     settings: Arc<Settings>,
 }
 
+/// The client's arguments: silent, no logon prompt, and restricted (`-R`), which turns
+/// off the commands that reach the operating system (`HOST`, `@file`, `SPOOL`, …). Data
+/// and names from the server end up in the script, and a line of them starting with `#`
+/// is read as a command even inside a statement.
+pub fn client_args(kind: Tool) -> &'static [&'static str] {
+    match kind {
+        Tool::SqlPlus => &["-S", "-L", "-R", "3", "/nolog"],
+        // SQLcl's level 4 also takes away what the script itself needs (SET, WHENEVER,
+        // EXIT); level 3 is SQL*Plus' strictest.
+        Tool::SqlCl => &["-S", "-R", "3", "/nolog"],
+    }
+}
+
 fn quote(s: &str) -> String {
     format!("\"{}\"", s.replace('"', ""))
 }
@@ -82,6 +95,10 @@ pub fn script(
 ) -> String {
     let mut s = String::new();
     s.push_str("SET ECHO OFF\nSET VERIFY OFF\nSET FEEDBACK ON\nSET HEADING ON\nSET PAGESIZE 50000\nSET LINESIZE 32767\nSET TRIMSPOOL ON\nSET TRIMOUT ON\nSET LONG 100000\nSET NULL \"\"\n");
+    // The client reads the script line by line. A string that spans lines must stay part
+    // of its statement: no `&name` to ask for, no blank line or `.` that ends the statement
+    // and leaves the next line of the string to be read as a command.
+    s.push_str("SET DEFINE OFF\nSET SQLBLANKLINES ON\nSET BLOCKTERMINATOR OFF\n");
     match kind {
         Tool::SqlPlus => s.push_str("SET MARKUP CSV ON QUOTE ON\n"),
         Tool::SqlCl => s.push_str("SET SQLFORMAT CSV\n"),
@@ -264,6 +281,18 @@ impl OraclePool {
             "" => "XEPDB1",
             s => s,
         };
+        // These go into the `CONNECT` line of the script: a second line would be a command.
+        let host = spec.host();
+        let fields = [spec.ds.user.trim(), spec.password.unwrap_or_default()];
+        if fields
+            .iter()
+            .chain(&[host.as_str(), service])
+            .any(|f| f.contains(['\n', '\r']))
+        {
+            return Err(DbError::Config(
+                "The user, password, host and service of an Oracle data source cannot contain line breaks".into(),
+            ));
+        }
         Ok(Self {
             settings: Arc::new(Settings {
                 tool,
@@ -320,10 +349,7 @@ impl OracleConn {
             sql,
         );
         let mut std_cmd = std::process::Command::new(&s.tool);
-        match s.kind {
-            Tool::SqlPlus => std_cmd.args(["-S", "-L", "/nolog"]),
-            Tool::SqlCl => std_cmd.args(["-S", "/nolog"]),
-        };
+        std_cmd.args(client_args(s.kind));
         // In Flatpak the Oracle client runs on the host.
         let mut cmd: tokio::process::Command = forge_hostspawn::host_command(std_cmd).into();
         cmd.stdin(Stdio::piped())
@@ -455,6 +481,20 @@ mod tests {
         );
         assert!(s.contains("SET SQLFORMAT CSV"));
         assert!(s.contains("BEGIN\n  null;\nEND;\n/\n"));
+        // A value that spans lines stays inside its statement, and the client cannot
+        // reach the operating system.
+        for set in [
+            "SET DEFINE OFF",
+            "SET SQLBLANKLINES ON",
+            "SET BLOCKTERMINATOR OFF",
+        ] {
+            assert!(s.contains(&format!("{set}\n")), "{set}");
+        }
+        assert_eq!(
+            client_args(Tool::SqlPlus),
+            ["-S", "-L", "-R", "3", "/nolog"]
+        );
+        assert_eq!(client_args(Tool::SqlCl), ["-S", "-R", "3", "/nolog"]);
     }
 
     #[test]

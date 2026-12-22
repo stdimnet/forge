@@ -114,6 +114,12 @@ pub fn literal(d: Dialect, kind: ValueKind, v: Option<&str>, empty_as_null: bool
                 (Some(b), _) => if b { "1" } else { "0" }.into(),
             }
         }
+        // Not a date; `quote_value` keeps it on one line for Oracle's clients.
+        ValueKind::Date | ValueKind::DateTime
+            if d == Dialect::Oracle && v.trim().contains(['\n', '\r']) =>
+        {
+            d.quote_value(v)
+        }
         ValueKind::Date if d == Dialect::Oracle => format!("DATE {}", d.quote_str(v.trim())),
         ValueKind::DateTime if d == Dialect::Oracle => {
             // Oracle TIMESTAMP literals carry no zone: values with one are converted to UTC.
