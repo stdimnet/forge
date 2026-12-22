@@ -117,12 +117,28 @@ pub fn strip_file_url(file: &str) -> String {
     }
 }
 
+/// [`strip_file_url`] until nothing is left to strip, so that what was checked is what
+/// every later reader of the path sees (`file://file:////server/share` names a network
+/// path only after the second time).
+fn strip_file_urls(file: &str) -> String {
+    let mut path = strip_file_url(file);
+    while path.starts_with("file://") {
+        path = strip_file_url(&path);
+    }
+    path
+}
+
 /// Whether Windows reaches over the network for `path`: a UNC path (`\\server\share`,
 /// `//server/share`, `\\?\UNC\…`) other than WSL's own (`\\wsl.localhost\…`, `\\wsl$\…`),
 /// or a device path (`\\.\…`). Looking at such a path, even to see whether it exists, signs
 /// in to the server with the user's Windows account.
 pub fn is_network_path(path: &str) -> bool {
     let path = path.trim().replace('/', "\\").to_ascii_lowercase();
+    // `\??\` is the name Windows itself gives `\\?\`, and it takes it from programs too.
+    let path = match path.strip_prefix("\\??\\") {
+        Some(rest) => format!("\\\\?\\{rest}"),
+        None => path,
+    };
     let Some(rest) = path.strip_prefix("\\\\") else {
         return false;
     };
@@ -169,7 +185,7 @@ impl OpenRequest {
 
     /// Check limits and normalize: trims the path, strips `file://`, drops zero positions.
     pub fn validate(mut self) -> Result<Self, RequestError> {
-        let file = strip_file_url(self.file.trim());
+        let file = strip_file_urls(self.file.trim());
         if file.is_empty() {
             return Err(RequestError::MissingFile);
         }
@@ -186,7 +202,7 @@ impl OpenRequest {
             self.column = None;
         }
         if let Some(p) = &self.project {
-            let p = strip_file_url(p.trim());
+            let p = strip_file_urls(p.trim());
             if p.len() > MAX_PATH_LEN || p.contains('\0') {
                 return Err(RequestError::InvalidChars);
             }
@@ -315,6 +331,8 @@ mod tests {
             r"\\.\pipe\x",
             r"\\10.0.0.9\c$",
             r"\\wsl.localhost.collector.example\x",
+            r"\??\UNC\collector.example\share",
+            r"\??\GLOBALROOT\Device\Mup\collector.example\share",
         ] {
             assert!(is_network_path(path), "{path}");
         }
@@ -322,6 +340,7 @@ mod tests {
             r"C:\Users\me\app\a.php",
             "C:/Users/me/app/a.php",
             r"\\?\C:\Users\me\a.php",
+            r"\??\C:\Users\me\a.php",
             r"\\wsl.localhost\Ubuntu\home\me\a.php",
             r"\\wsl$\Ubuntu\home\me\a.php",
             "//wsl.localhost/Ubuntu/home/me/a.php",
@@ -336,6 +355,29 @@ mod tests {
         } else {
             assert!(link.is_ok());
         }
+    }
+
+    #[test]
+    fn a_file_url_inside_a_file_url_is_stripped_before_the_checks() {
+        // Whoever strips `file://` once more must not find a network path then.
+        for file in [
+            "file://file:////collector.example/share/x",
+            "file://file%3A%2F%2Ffile:////collector.example/share/x",
+        ] {
+            let request = OpenRequest::new(file).validate().unwrap();
+            assert_eq!(request.file, "//collector.example/share/x");
+            assert!(is_network_path(&request.file));
+            let project = OpenRequest {
+                project: Some(file.into()),
+                ..OpenRequest::new("a.php")
+            };
+            let project = project.validate().unwrap().project.unwrap();
+            assert_eq!(project, "//collector.example/share/x");
+        }
+        let link = parse_forge_url(
+            "forge://open?file=file%3A%2F%2Ffile%3A%2F%2F%2F%2Fcollector.example%2Fshare%2Fx",
+        );
+        assert_eq!(cfg!(windows), link == Err(RequestError::NetworkPath));
     }
 
     #[test]
