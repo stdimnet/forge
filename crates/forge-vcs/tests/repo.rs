@@ -125,6 +125,12 @@ fn diff_show_and_blame() {
     let head = repo.show("HEAD", "a.php").unwrap().unwrap();
     assert_eq!(head, "<?php\necho 1;\necho 2;\n");
     assert_eq!(repo.show("HEAD", "missing.php").unwrap(), None);
+    // A revision is never read as an option of git.
+    let out = d.join("written");
+    assert!(repo
+        .show(&format!("--output={}", out.display()), "a.php")
+        .is_err());
+    assert!(!out.exists());
 
     let diff = repo.diff(&["a.php".into()], false).unwrap();
     assert_eq!(diff.len(), 1);

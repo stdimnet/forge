@@ -223,6 +223,10 @@ impl Repo {
     /// Content of `path` at `rev` (e.g. `HEAD`, or `""` for the index). `None` if the file
     /// does not exist there (new file, unborn branch).
     pub fn show(&self, rev: &str, path: &str) -> Result<Option<String>> {
+        // A ref can be named like an option (`--output=…`); the index is `""`.
+        if !rev.is_empty() {
+            check_rev(rev)?;
+        }
         let spec = format!("{rev}:{}", self.ws_to_repo(path));
         let out = run_raw(
             self.exec.as_ref(),
