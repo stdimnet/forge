@@ -109,6 +109,41 @@ impl GitExec for LocalGit {
     }
 }
 
+/// Folders git does not run in, with the reason (see [`refuse_git_in`]).
+static REFUSED: RwLock<Vec<(std::path::PathBuf, String)>> = RwLock::new(Vec::new());
+
+/// Run no git command in `root` or below it until [`allow_git_in`]; they fail with `reason`.
+///
+/// Git obeys the repository it runs in: `.git/config` names programs git starts by itself
+/// (`core.fsmonitor`, filters, `core.sshCommand`, hooks), also for `git status`. In a
+/// project the user does not trust, running git would run the project's choice of program,
+/// so the app refuses it for the project's folder while the project is in Safe Mode.
+pub fn refuse_git_in(root: &Path, reason: &str) {
+    let mut refused = REFUSED.write().unwrap_or_else(|e| e.into_inner());
+    refused.retain(|(r, _)| r != root);
+    refused.push((root.to_path_buf(), reason.to_string()));
+}
+
+/// Run git in `root` again (see [`refuse_git_in`]).
+pub fn allow_git_in(root: &Path) {
+    REFUSED
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|(r, _)| r != root);
+}
+
+/// `Err` when git must not run in `cwd` (see [`refuse_git_in`]).
+pub(crate) fn check_allowed(cwd: &Path) -> Result<()> {
+    let refused = REFUSED.read().unwrap_or_else(|e| e.into_inner());
+    match refused
+        .iter()
+        .find(|(root, _)| forge_core::paths::is_within(root, cwd))
+    {
+        Some((_, reason)) => Err(ForgeError::Other(reason.clone())),
+        None => Ok(()),
+    }
+}
+
 /// The git executable chosen in the settings (`vcs.git.path`), if any.
 static PROGRAM: RwLock<Option<String>> = RwLock::new(None);
 
@@ -204,6 +239,7 @@ struct LocalOutput {
 }
 
 fn run_local(cwd: &Path, args: &[&str], opts: Run<'_>) -> Result<LocalOutput> {
+    check_allowed(cwd)?;
     let program = git_binary();
     let mut cmd = Command::new(&program);
     cmd.current_dir(cwd)
@@ -304,5 +340,56 @@ mod tests {
         set_git_program(Some("/x/git"));
         set_git_program(None);
         assert_eq!(git_binary(), default);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_does_not_run_in_a_refused_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = forge_core::paths::canonicalize(dir.path())
+            .unwrap()
+            .join("project");
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        let exec = |cwd: &Path, args: &[&str]| {
+            LocalGit.exec(&GitRequest {
+                cwd: cwd.to_string_lossy().into_owned(),
+                args: args.iter().map(|a| a.to_string()).collect(),
+                stdin: None,
+                non_interactive: false,
+            })
+        };
+        assert!(exec(&root, &["init", "-q"]).unwrap().ok);
+        // The repository names a program git runs for every status.
+        let marker = dir.path().join("ran");
+        let hook = root.join("monitor.sh");
+        std::fs::write(&hook, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let config = format!("[core]\n\tfsmonitor = {}\n", hook.display());
+        std::fs::write(root.join(".git/config"), config).unwrap();
+
+        refuse_git_in(&root, "not in Safe Mode");
+        for cwd in [root.clone(), root.join("src")] {
+            let err = exec(&cwd, &["status"]).unwrap_err().to_string();
+            assert_eq!(err, "not in Safe Mode");
+            assert!(exec_bytes_refused(&cwd));
+        }
+        assert!(crate::Repo::open(&root).is_err());
+        assert!(!marker.exists(), "git ran the repository's program");
+        // Other folders are not affected, and the folder is not once it is allowed again.
+        assert!(exec(dir.path(), &["--version"]).unwrap().ok);
+        allow_git_in(&root);
+        assert!(exec(&root, &["rev-parse", "--git-dir"]).unwrap().ok);
+    }
+
+    #[cfg(unix)]
+    fn exec_bytes_refused(cwd: &Path) -> bool {
+        let req = GitRequest {
+            cwd: cwd.to_string_lossy().into_owned(),
+            args: vec!["status".into()],
+            stdin: None,
+            non_interactive: false,
+        };
+        LocalGit.exec_bytes(&req, None).is_err()
     }
 }

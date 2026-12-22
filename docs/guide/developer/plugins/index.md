@@ -42,7 +42,8 @@ must not be able to harm the user or Forge. This section is the public SDK for t
 - The only way out is `postMessage` to the host through the `forge` API. The host answers UI
   calls itself (status bar text, tool window HTML, editor text when the plugin may read it)
   and forwards everything else to Rust (`plugin_host_read_file`, `plugin_host_fetch`,
-  `plugin_host_run`, `plugin_host_setting_*`), where `forge_plugins::permissions::Guard`
+  `plugin_host_run`, `plugin_host_setting_*`, `plugin_host_check_command` before it runs
+  an IDE action), where `forge_plugins::permissions::Guard`
   checks it against the permissions the user granted on install.
 - **Manifest contributions** (commands, keybindings, status items, tool windows, settings
   pages, settings, file types) are registered from `forge-plugin.json` before any plugin code

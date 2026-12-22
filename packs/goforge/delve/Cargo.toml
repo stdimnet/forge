@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+forge-core.workspace = true
 forge-dap.workspace = true
 forge-runtools.workspace = true
 goforge-lang-go.workspace = true

@@ -269,15 +269,42 @@ pub fn parse_proxy_jump(value: &str) -> Vec<JumpHost> {
         .collect()
 }
 
+/// Whether a host name or alias can go into a `ProxyCommand`, which a shell runs: nothing
+/// the shell reads as its own, and no leading `-` (an option of the command). The rules
+/// are OpenSSH's (`valid_hostname`, `valid_ruser`).
+fn shell_safe_host(s: &str) -> bool {
+    !s.starts_with('-')
+        && !s
+            .chars()
+            .any(|c| "'`\"$\\;&<>|(){}".contains(c) || c.is_whitespace() || c.is_control())
+}
+
+fn shell_safe_user(s: &str) -> bool {
+    let chars: Vec<char> = s.chars().collect();
+    !s.starts_with('-')
+        && !s.ends_with('\\')
+        && !chars
+            .iter()
+            .any(|c| "'`\";&<>|(){}".contains(*c) || c.is_control())
+        && !chars
+            .windows(2)
+            .any(|w| w[0].is_whitespace() && w[1] == '-')
+}
+
 /// A `ProxyCommand` with its tokens expanded: `%h` host, `%p` port, `%r` remote user,
-/// `%n` the alias as given, `%%` a percent sign.
+/// `%n` the alias as given, `%%` a percent sign. The command goes to a shell, so a host or
+/// user with characters of the shell's own syntax is refused (`Err` names it) instead of
+/// becoming part of the command.
 pub fn expand_proxy_command(
     command: &str,
     alias: &str,
     host: &str,
     port: u16,
     user: &str,
-) -> String {
+) -> Result<String, String> {
+    let refused = |what: &str, value: &str| {
+        format!("the {what} `{value}` cannot be used in the ProxyCommand of ~/.ssh/config")
+    };
     let mut out = String::new();
     let mut chars = command.chars();
     while let Some(c) = chars.next() {
@@ -286,6 +313,9 @@ pub fn expand_proxy_command(
             continue;
         }
         match chars.next() {
+            Some('h') if !shell_safe_host(host) => return Err(refused("host name", host)),
+            Some('n') if !shell_safe_host(alias) => return Err(refused("host name", alias)),
+            Some('r') if !shell_safe_user(user) => return Err(refused("user name", user)),
             Some('h') => out.push_str(host),
             Some('p') => out.push_str(&port.to_string()),
             Some('r') => out.push_str(user),
@@ -298,7 +328,7 @@ pub fn expand_proxy_command(
             None => out.push('%'),
         }
     }
-    out
+    Ok(out)
 }
 
 /// Whether `alias` matches a `Host` line: some pattern matches and no negated one does.
@@ -448,7 +478,32 @@ Host *
                 2222,
                 "deploy"
             ),
-            "ssh -W 10.0.0.5:2222 -l deploy gw # shop 100%"
+            Ok("ssh -W 10.0.0.5:2222 -l deploy gw # shop 100%".to_string())
+        );
+        // The command goes to a shell: a host or user that would be shell syntax in it is
+        // refused, where the command uses it.
+        let expand =
+            |host: &str, user: &str| expand_proxy_command("nc %h %p", host, host, 22, user);
+        for host in [
+            "x;touch /tmp/ran",
+            "$(id)",
+            "`id`",
+            "a b",
+            "-oProxyCommand=id",
+            "a|b",
+            "a\nb",
+        ] {
+            assert!(expand(host, "deploy").is_err(), "{host}");
+        }
+        assert_eq!(
+            expand("db-1.example.com", "deploy;id"),
+            Ok("nc db-1.example.com 22".into())
+        );
+        assert!(expand_proxy_command("ssh -l %r gw", "h", "h", 22, "deploy;id").is_err());
+        assert!(expand_proxy_command("ssh -l %r gw", "h", "h", 22, "-oProxyCommand=id").is_err());
+        assert_eq!(
+            expand_proxy_command("ssh -l %r gw", "h", "h", 22, "DOMAIN\\web$"),
+            Ok("ssh -l DOMAIN\\web$ gw".into())
         );
     }
 

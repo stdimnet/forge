@@ -83,6 +83,8 @@ impl Repo {
     /// (e.g. on the remote host where `workspace_root` lives).
     pub fn open_with(workspace_root: impl AsRef<Path>, exec: Arc<dyn GitExec>) -> Result<Self> {
         let dir = workspace_root.as_ref();
+        // Also for a project on another host, where `exec` runs git.
+        crate::cmd::check_allowed(dir)?;
         let out = run_raw(
             exec.as_ref(),
             dir,
@@ -221,6 +223,10 @@ impl Repo {
     /// Content of `path` at `rev` (e.g. `HEAD`, or `""` for the index). `None` if the file
     /// does not exist there (new file, unborn branch).
     pub fn show(&self, rev: &str, path: &str) -> Result<Option<String>> {
+        // A ref can be named like an option (`--output=…`); the index is `""`.
+        if !rev.is_empty() {
+            check_rev(rev)?;
+        }
         let spec = format!("{rev}:{}", self.ws_to_repo(path));
         let out = run_raw(
             self.exec.as_ref(),

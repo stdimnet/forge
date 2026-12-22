@@ -90,7 +90,7 @@ Settings | Build, Execution, Deployment | **Dynamic Analysis Tools**:
 | `cpp.valgrind.options` | `--leak-check=full --track-origins=yes` | Memcheck options; Forge adds `--tool`, `--xml` and `--xml-file`. |
 
 > **Note:** Valgrind runs local projects on Linux (on Windows, open the project in
-> [WSL](dev-containers-and-wsl.md)). The XML file is written to the system temp folder and
+> [WSL](dev-containers-and-wsl.md)). The XML file is written to Forge's cache folder and
 > deleted after it was read.
 
 ## Profile with perf

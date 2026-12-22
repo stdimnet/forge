@@ -651,9 +651,12 @@ impl HostSession {
         let backend = self.backend.clone();
         let rel = path.to_string();
         let limit = self.max_file_size;
-        let shareable = tokio::task::spawn_blocking(move || read_shared(&*backend, &rel, limit))
-            .await
-            .map_err(|e| e.to_string())??;
+        let (shareable, real) = tokio::task::spawn_blocking(move || {
+            let real = guest_calls::real_name(&*backend, &rel);
+            read_shared(&*backend, &rel, limit).map(|file| (file, real))
+        })
+        .await
+        .map_err(|e| e.to_string())??;
         if let Some(view) = shareable.view {
             return Err(not_shared(path, view));
         }
@@ -667,7 +670,7 @@ impl HostSession {
                 st.by_path.insert(path.to_string(), id);
                 st.docs.insert(
                     id,
-                    SharedDoc::new(id, path.to_string(), &disk, buffer.as_deref()),
+                    SharedDoc::new(id, path.to_string(), &disk, buffer.as_deref()).with_real(real),
                 );
             }
             let opened = open_in(&mut st, ParticipantId::HOST, path, false).expect("just added");
@@ -1357,7 +1360,11 @@ impl HostSession {
                         let mut st = self.state();
                         // Files that configure what runs on the host are read-only without
                         // Full access, like for every other way of changing them.
-                        let read_only = policy.check_write_path(&path).is_err();
+                        let read_only = st
+                            .by_path
+                            .get(&path)
+                            .and_then(|id| st.docs.get(id))
+                            .is_some_and(|d| d.write_denied(&policy).is_some());
                         match open_in(&mut st, from, &path, read_only) {
                             Some(o) => HostMessage::DocOpened {
                                 request,
@@ -1442,8 +1449,7 @@ impl HostSession {
                                 update: ByteBuf::from(update),
                                 state_vector: ByteBuf::from(sv),
                                 saved: d.save_state(),
-                                read_only: policy.check_write_path(&d.path).is_err()
-                                    || d.view.is_some(),
+                                read_only: d.write_denied(&policy).is_some() || d.view.is_some(),
                                 conflict: d.has_conflict(),
                                 view: d.view,
                             },

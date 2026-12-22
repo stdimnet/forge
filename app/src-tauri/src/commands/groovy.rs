@@ -120,7 +120,9 @@ fn status_of(state: &AppState) -> Result<GroovyStatus> {
         })
         .and_then(|(p, _)| {
             let mut cmd = CommandLine::new(p.display().to_string()).args(["--version"]);
-            cmd.cwd = backend.info().root.clone();
+            // Groovy's launcher puts the folder it starts in on the class path, before
+            // its own jars: in the project, a `groovy/ui/GroovyMain.class` there would run.
+            cmd.cwd = crate::state::neutral_dir(backend.info());
             capture(backend.as_ref(), &cmd, "", Duration::from_secs(30))
                 .ok()
                 .and_then(|o| launch::parse_version(&format!("{}\n{}", o.stdout, o.stderr)))

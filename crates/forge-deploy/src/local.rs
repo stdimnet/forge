@@ -1,11 +1,11 @@
 //! "Local or mounted folder" servers, and the project side of every transfer.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use crate::compare::Entry;
 use crate::fs::ServerFs;
-use crate::mapping::{join, normalize};
+use crate::mapping::{is_plain_name, join, normalize};
 use crate::{DeployError, Result};
 
 /// A folder on this machine; paths are relative to it.
@@ -25,7 +25,12 @@ impl LocalFolder {
 
     fn full(&self, path: &str) -> Result<PathBuf> {
         let path = normalize(path);
-        if path.split('/').any(|p| p == "..") {
+        // Only names lead down from the root: no `..`, and on Windows no drive either
+        // (`root.join("C:/php")` is `C:/php`).
+        let down = Path::new(&path)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)));
+        if !down || path.split('/').any(|p| p == "..") {
             return Err(DeployError::new(format!(
                 "{path} is outside of {}",
                 self.root.display()
@@ -73,6 +78,9 @@ impl ServerFs for LocalFolder {
         for item in std::fs::read_dir(self.full(&dir)?).map_err(|e| self.io(&dir, e))? {
             let item = item.map_err(|e| self.io(&dir, e))?;
             let name = item.file_name().to_string_lossy().into_owned();
+            if !is_plain_name(&name) {
+                continue;
+            }
             // Follows symbolic links like a web server does; broken links are skipped.
             if let Ok(meta) = std::fs::metadata(item.path()) {
                 out.push(entry(join(&dir, &name), &meta));

@@ -111,6 +111,13 @@ fn inspect(state: &AppState, package: &Package) -> Result<Inspection> {
             package.manifest.id
         )));
     }
+    let conflict = forge_plugins::store::namespace_conflict(
+        &state.plugins.read().expect("plugins lock poisoned"),
+        &package.manifest.id,
+    );
+    if let Some(reason) = conflict {
+        return Err(err(reason));
+    }
     let new = installed
         .as_ref()
         .map(|p| permissions::added(&p.granted, &package.manifest.permissions))
@@ -351,6 +358,20 @@ pub async fn plugin_host_run(
         host::run(&plugin_id, &plugin.granted, &program, &args, cwd.as_deref()).map_err(err)
     })
     .await
+}
+
+/// `forge.commands.execute`: whether the plugin may run the IDE action. Its own commands
+/// and the actions that only show something need no permission; every other action is one
+/// the user granted on install (`permissions.commands`). The UI asks before it runs one.
+#[tauri::command]
+pub fn plugin_host_check_command(
+    plugin_id: String,
+    action: String,
+    state: State<'_, AppState>,
+) -> Result<()> {
+    let plugin = enabled_plugin(&state, &plugin_id)?;
+    forge_plugins::permissions::check_command(&plugin.manifest, &plugin.granted, &action)
+        .map_err(err)
 }
 
 fn setting_guard(state: &AppState, plugin_id: &str, key: &str) -> Result<()> {

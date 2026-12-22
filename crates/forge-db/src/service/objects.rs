@@ -315,6 +315,7 @@ impl DbService {
     /// stored password for the tool's environment.
     pub async fn dump_target(&self, id: &str) -> DbResult<(DumpTarget, Option<TunnelEndpoint>)> {
         let ds = self.get(id)?;
+        self.check_allowed(&ds)?;
         let mut target = self.dump_target_settings(id)?;
         target.password = self.password(&ds);
         if ds.driver == Driver::Sqlite {

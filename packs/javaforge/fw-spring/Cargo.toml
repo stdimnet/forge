@@ -16,7 +16,7 @@ net = []
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
-zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
+zip = { version = "9", default-features = false, features = ["deflate"], optional = true }
 
 [dev-dependencies]
 forge-ports.workspace = true

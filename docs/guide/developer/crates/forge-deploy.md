@@ -43,6 +43,9 @@ With `client` (the default):
 - `fs::ServerFs`: `stat`, `list`, `read`, `write`, `mkdir`, `remove_file`, `remove_dir`,
   `rename`, `set_modified`, `describe`, `invalidate` (forget cached listings), plus
   `mkdir_all` / `remove_all`; paths are relative to the server's root path.
+- Names from a server are data of the server: every `list` drops names that are not one
+  path segment (`mapping::is_plain_name`: no `/`, `\`, NUL, on Windows no `:`), and
+  `LocalFolder` and `temp_path` build local paths from plain segments only.
 - `local::LocalFolder` (local servers and the project side of every transfer),
   `ftp::FtpFs` (suppaftp, MIT OR Apache-2.0; FTPS is explicit TLS with rustls and
   `webpki-roots`; `MLSD` with a `LIST` fallback, `MFMT` for timestamps, a listing cache per

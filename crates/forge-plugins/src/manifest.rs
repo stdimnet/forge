@@ -113,6 +113,11 @@ pub struct Permissions {
     /// Access to the open editor: `read` (text, selection, file name) and `write` (edits).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub editor: Vec<EditorAccess>,
+    /// IDE actions the plugin may run with `forge.commands.execute` (`ReformatCode`,
+    /// `Run`), by id. Its own commands and the actions that only show something
+    /// ([`crate::permissions::FREE_ACTIONS`]) need no entry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<String>,
 }
 
 impl Permissions {
@@ -370,6 +375,14 @@ impl PluginManifest {
                 ));
             }
         }
+        for (i, action) in p.commands.iter().enumerate() {
+            if !is_action_id(action) {
+                out.push(problem(
+                    format!("permissions.commands[{i}]"),
+                    "must be the id of one IDE action, like `ReformatCode`",
+                ));
+            }
+        }
     }
 
     fn validate_contributions(&self, out: &mut Vec<Problem>) {
@@ -541,6 +554,19 @@ impl ActivationEvent {
 }
 
 /// `publisher.name` with lowercase ASCII letters, digits and `-`, at most 64 characters.
+/// The id of one IDE action or command: PHPStorm's (`ReformatCode`, `$Copy`,
+/// `Vcs.Push`) or Forge's own (`run.run`). No pattern: every action is named.
+pub fn is_action_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id.split('.').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'$'))
+        })
+}
+
 pub fn is_plugin_id(id: &str) -> bool {
     let parts: Vec<&str> = id.split('.').collect();
     id.len() <= 64
@@ -661,6 +687,7 @@ pub(crate) mod tests {
         m.permissions.network = vec!["https://x.com".into()];
         m.permissions.process = vec!["/bin/sh".into()];
         m.permissions.fs.read = vec!["/etc".into()];
+        m.permissions.commands = vec!["ReformatCode".into(), "*".into(), "Vcs.".into()];
         m.activation_events.push("onSomething".into());
         let fields: Vec<String> = m.validate("0.1.0").into_iter().map(|p| p.field).collect();
         for f in [
@@ -672,12 +699,16 @@ pub(crate) mod tests {
             "permissions.network[0]",
             "permissions.process[0]",
             "permissions.fs.read[0]",
+            "permissions.commands[1]",
+            "permissions.commands[2]",
             "activationEvents[2]",
         ] {
             assert!(fields.iter().any(|x| x == f), "{f} missing in {fields:?}");
         }
         // The id change makes every contribution foreign, and the built-in action id too.
         assert!(fields.contains(&"contributes.commands[1].id".to_string()));
+        // A named action is fine: every one is listed, there is no pattern for all.
+        assert!(!fields.contains(&"permissions.commands[0]".to_string()));
     }
 
     #[test]
@@ -708,6 +739,18 @@ pub(crate) mod tests {
 
     #[test]
     fn ids_paths_and_hosts() {
+        for id in [
+            "ReformatCode",
+            "$Copy",
+            "Vcs.Push",
+            "run.run",
+            "Git.Commit.And.Push.Executor",
+        ] {
+            assert!(is_action_id(id), "{id}");
+        }
+        for id in ["", "*", "Vcs.*", ".Run", "Run.", "a b", "Run;Stop"] {
+            assert!(!is_action_id(id), "{id}");
+        }
         assert!(is_plugin_id("acme.tools"));
         assert!(is_plugin_id("acme.my-tool2"));
         assert!(!is_plugin_id("acme"));

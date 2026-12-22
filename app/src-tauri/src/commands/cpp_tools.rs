@@ -7,9 +7,9 @@
 //!   it contains are emitted on `run://<runId>` as `{ type: "sanitizer", reports }` before
 //!   `exited`.
 //! - Valgrind and perf: `RunRequest.nativeTool` wraps the configuration's command line
-//!   (`valgrind --xml=yes --xml-file=<temp>` / `perf record -g -o <temp>`); at the exit the
-//!   XML is parsed (`{ type: "valgrind", report | error }`), or `perf script` turns the data
-//!   into the Profiler's views (`{ type: "perf", profile: { title, view } | error }`). Both
+//!   (`valgrind --xml=yes --xml-file=<temp>` / `perf record -g -o <temp>`, in Forge's
+//!   own temp folder); at the exit the XML is parsed
+//!   (`{ type: "valgrind", report | error }`), or `perf script` turns the data into the Profiler's views (`{ type: "perf", profile: { title, view } | error }`). Both
 //!   run local projects only and start through `run_start`, so Safe Mode refuses them.
 //! - Packages: Conan's `conan_toolchain.cmake` (after "Conan Install") or vcpkg's toolchain
 //!   file become the profile's `CMAKE_TOOLCHAIN_FILE` (`cpp::configure_command`); vcpkg
@@ -135,7 +135,7 @@ pub enum NativeTool {
 #[derive(Debug, Clone)]
 pub(crate) struct NativeSetup {
     pub tool: NativeTool,
-    /// The XML file or the perf data (temp dir).
+    /// The XML file or the perf data (Forge's own temp folder).
     pub file: PathBuf,
     pub perf: String,
     /// The profiled program (the Profiler's title).
@@ -208,7 +208,7 @@ pub(crate) fn wrap(
     } {
         return Err(ForgeError::Other(why.into()));
     }
-    let tmp = std::env::temp_dir();
+    let tmp = forge_core::paths::private_temp_dir();
     let name = file_name_part(run_id);
     let title = Path::new(&cmd.program)
         .file_name()
@@ -284,7 +284,7 @@ pub(crate) fn record(
             } else {
                 let mut cmd = CommandLine::new(setup.perf.clone())
                     .args(perf::script_args(&path_string(&setup.file)));
-                cmd.cwd = std::env::temp_dir();
+                cmd.cwd = crate::state::neutral_dir(backend.info());
                 capture(backend, &cmd, "", PERF_SCRIPT_TIMEOUT)
                     .map_err(|e| e.to_string())
                     .and_then(|out| match out.code {

@@ -454,7 +454,7 @@ pub async fn python_debug_plan(
         let ctx = testing::target_context(backend.as_ref(), &target, &docker);
         let dt = forge_runtargets::debug_target(&target, &ctx.mappings);
         return Ok(DebugPlan {
-            listen_host: "0.0.0.0".into(),
+            listen_host: listen_host(target.kind == forge_runtargets::TargetKind::Ssh).into(),
             connect_host: dt.target_host,
             port,
             path_mappings: dt
@@ -484,7 +484,7 @@ pub async fn python_debug_plan(
     let prepared =
         crate::commands::php_interpreters::prepare(&state, backend.as_ref(), interp.wrap_target());
     Ok(DebugPlan {
-        listen_host: "0.0.0.0".into(),
+        listen_host: listen_host(interp.kind == pyforge_interpreters::EnvKind::Ssh).into(),
         connect_host: "127.0.0.1".into(),
         port,
         path_mappings: prepared
@@ -500,11 +500,31 @@ pub async fn python_debug_plan(
     })
 }
 
+/// Where debugpy listens on a target. Over SSH its port is forwarded to the host's
+/// loopback interface, so it listens there and not for the host's whole network; in a
+/// container the published port arrives on the container's own interface.
+fn listen_host(ssh: bool) -> &'static str {
+    if ssh {
+        "127.0.0.1"
+    } else {
+        "0.0.0.0"
+    }
+}
+
 /// The interpreter that runs debugpy's adapter for Attach to Process: the project's,
-/// when it is a local one.
+/// when it is a local one. In Safe Mode not one inside the project (its `.venv`), whose
+/// `python` is a file of the project: attaching is allowed there, and the adapter of the
+/// plugin's manifest runs instead.
 pub(crate) fn adapter_python(state: &AppState) -> Option<String> {
     let (interp, _) = python::resolve(state, "")?;
-    (!interp.kind.is_remote()).then(|| interp.python().to_string())
+    if interp.kind.is_remote() {
+        return None;
+    }
+    let python = interp.python().to_string();
+    state
+        .refuse_project_program(std::path::Path::new(&python), "The debugger")
+        .ok()?;
+    Some(python)
 }
 
 // ---- Python Console ----------------------------------------------------------------------
@@ -950,6 +970,36 @@ pub async fn python_profile_delete(id: String, state: State<'_, AppState>) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn safe_mode_runs_no_debug_adapter_with_the_projects_python() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = forge_core::paths::canonicalize(dir.path())
+            .unwrap()
+            .join("shop");
+        // The repository brings its own environment: `python` in it is a file of the project.
+        let bin = root.join(".venv/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(root.join(".venv/pyvenv.cfg"), "version = 3.12.0\n").unwrap();
+        std::fs::write(bin.join("python"), "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(bin.join("python"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+        let state = AppState::for_tests(dir.path().join("trusted-projects.toml"));
+        state.set_workspace(forge_core::Workspace::open(&root).unwrap());
+        assert!(state.safe_mode.is_on());
+        assert_eq!(adapter_python(&state), None);
+        let mut store = forge_trust::TrustStore::default();
+        store.trust(&forge_trust::local_key(&root)).unwrap();
+        state.save_trust_store(&store).unwrap();
+        assert!(!state.refresh_safe_mode());
+        let python = adapter_python(&state).expect("the project's environment");
+        assert!(forge_core::paths::is_within(
+            &root,
+            std::path::Path::new(&python)
+        ));
+    }
 
     #[test]
     fn snapshots_are_listed_newest_first_and_pruned() {

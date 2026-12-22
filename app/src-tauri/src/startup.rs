@@ -134,6 +134,25 @@ fn window_from_config<'a>(
     WebviewWindowBuilder::from_config(app, &config)
 }
 
+/// The folder Forge works in once the paths of its command line are resolved: the user's
+/// home folder, like a start from the desktop.
+fn working_folder() -> std::path::PathBuf {
+    dirs::home_dir()
+        .filter(|d| d.is_dir())
+        .unwrap_or_else(forge_trust::neutral_dir)
+}
+
+/// Leaves the folder Forge was started in (`cd shop && forge .`). A program Forge starts
+/// without a folder of its own would run there, in the project, and a version manager's
+/// shim on the `PATH` (asdf's `cmake`) reads that folder's `.tool-versions`, which may name
+/// a program of the project, before Safe Mode has a path to look at.
+fn leave_launch_folder() {
+    let dir = working_folder();
+    if let Err(e) = std::env::set_current_dir(&dir) {
+        tracing::warn!("cannot leave the launch folder for {}: {e}", dir.display());
+    }
+}
+
 fn run_steps(app: &AppHandle) {
     let state = app.state::<AppState>();
 
@@ -163,6 +182,7 @@ fn run_steps(app: &AppHandle) {
         &cwd,
         true,
     ) && !secondary;
+    leave_launch_folder();
     // Opened for files only: the LightEdit window, without the last project.
     if state.project_info().is_none() && !secondary && !light_edit_only {
         reopen_last_project(app);

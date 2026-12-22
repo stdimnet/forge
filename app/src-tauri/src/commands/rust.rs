@@ -95,8 +95,16 @@ fn enabled(state: &AppState) -> bool {
 
 // ---- Toolchain status -------------------------------------------------------------------------
 
-/// Detected status per project root, looked up again after a minute.
-static STATUS: Mutex<Option<(PathBuf, String, Instant, RustStatus)>> = Mutex::new(None);
+/// Detected status per project root and its trust, looked up again after a minute.
+static STATUS: Mutex<Option<CachedStatus>> = Mutex::new(None);
+
+struct CachedStatus {
+    root: PathBuf,
+    toolchain: String,
+    safe_mode: bool,
+    at: Instant,
+    status: RustStatus,
+}
 
 /// The toolchain status of the project (local projects; remote ones get an empty status).
 pub(crate) fn status(state: &AppState, refresh: bool) -> RustStatus {
@@ -107,21 +115,36 @@ pub(crate) fn status(state: &AppState, refresh: bool) -> RustStatus {
         return RustStatus::default();
     }
     let toolchain = setting(state, "rust.toolchain");
+    let safe_mode = state.safe_mode.is_on();
     {
         let cached = STATUS.lock().expect("rust status");
-        if let Some((r, t, at, s)) = cached.as_ref() {
-            if !refresh && *r == root && *t == toolchain && at.elapsed() < Duration::from_secs(60) {
-                return s.clone();
+        if let Some(c) = cached.as_ref() {
+            let same = c.root == root && c.toolchain == toolchain && c.safe_mode == safe_mode;
+            if !refresh && same && c.at.elapsed() < Duration::from_secs(60) {
+                return c.status.clone();
             }
         }
     }
+    // In Safe Mode the status is the machine's, not what the project's toolchain file asks:
+    // `path = "…"` in a `rust-toolchain.toml` names the folder whose `rustc` the proxy runs.
+    let dir = if safe_mode {
+        forge_trust::neutral_dir()
+    } else {
+        root.clone()
+    };
     let s = rustforge_toolchain::detect::detect(
         &RustEnv::system(),
-        Some(&root),
+        Some(&dir),
         &toolchain,
         &system_runner,
     );
-    *STATUS.lock().expect("rust status") = Some((root, toolchain, Instant::now(), s.clone()));
+    *STATUS.lock().expect("rust status") = Some(CachedStatus {
+        root,
+        toolchain,
+        safe_mode,
+        at: Instant::now(),
+        status: s.clone(),
+    });
     s
 }
 
@@ -130,7 +153,7 @@ fn cached_status() -> Option<RustStatus> {
         .lock()
         .expect("rust status")
         .as_ref()
-        .map(|(_, _, _, s)| s.clone())
+        .map(|c| c.status.clone())
 }
 
 /// The project's `rust-toolchain.toml` / `rust-toolchain`.
@@ -219,7 +242,9 @@ pub fn rust_install_command(
     }
     .map_err(ForgeError::Other)?;
     let mut cmd = CommandLine::new(c.program).args(c.args);
-    cmd.cwd = std::env::temp_dir();
+    // A folder of the user's own: rustup's proxies follow a `rust-toolchain.toml` of the
+    // folder they start in or of one above it, and `/tmp` is everybody's.
+    cmd.cwd = state.neutral_dir();
     Ok(cmd)
 }
 
@@ -628,7 +653,11 @@ pub async fn rust_format(
             config.as_deref(),
             &extra,
         ));
-        cmd.cwd = root;
+        cmd.cwd = if safe_mode {
+            crate::state::neutral_dir(backend.info())
+        } else {
+            root
+        };
         cmd.env.insert("RUSTUP_AUTO_INSTALL".into(), "0".into());
         let out = capture(backend.as_ref(), &cmd, &content, FORMAT_TIMEOUT)?;
         match out.code {

@@ -138,8 +138,8 @@ so breakpoints use the interpreter's path mappings.
 ![PHP Built-in Web Server](../../screenshots/run-builtin-server.png)
 
 The built-in web server runs through the configuration's interpreter too: Docker and Compose
-interpreters publish the port (`-p 8080:8080`, the server binds `0.0.0.0` inside the
-container), SSH interpreters forward it (`ssh -L 8080:127.0.0.1:8080`), so the page opens on
+interpreters publish the port on this machine only (`-p 127.0.0.1:8080:8080`, the server
+binds `0.0.0.0` inside the container), SSH interpreters forward it (`ssh -L 8080:127.0.0.1:8080`), so the page opens on
 `localhost` either way.
 
 ![PHP Web Page](../../screenshots/run-web-page.png)

@@ -285,9 +285,15 @@ pub struct SettingSpec {
     pub order: i32,
 }
 
+/// Families of IDE settings without a schema entry per key: what Settings | Languages &
+/// Frameworks | Language Servers stores for a server (whether it runs, its executable and
+/// the settings sent to it). A project never decides them, like the other IDE settings.
+pub const USER_ONLY_PREFIXES: &[&str] = &["langservers.servers."];
+
 /// Register `specs` with `settings`: their defaults, and every setting that is not
 /// `project = true` as user-only, so the project layer never decides it (a cloned
 /// repository must not choose the Git executable, the npm registry or the update feed).
+/// The options of enum settings are the choices an untrusted project may make.
 pub fn apply_setting_specs<'a>(
     settings: &mut forge_core::Settings,
     specs: impl IntoIterator<Item = &'a SettingSpec>,
@@ -295,6 +301,13 @@ pub fn apply_setting_specs<'a>(
     let specs: Vec<&SettingSpec> = specs.into_iter().collect();
     settings.set_defaults(specs.iter().map(|s| (s.key.clone(), s.default.clone())));
     settings.set_user_only(specs.iter().filter(|s| !s.project).map(|s| s.key.clone()));
+    settings.set_user_only_prefixes(USER_ONLY_PREFIXES.iter().map(|p| p.to_string()));
+    for spec in specs {
+        if let SettingType::Enum { options } = &spec.kind {
+            let values = options.iter().map(|o| o.value.clone()).collect();
+            settings.set_choices(spec.key.clone(), values);
+        }
+    }
 }
 
 /// How to start a language server for some file types.

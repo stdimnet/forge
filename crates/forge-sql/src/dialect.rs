@@ -50,8 +50,26 @@ impl Dialect {
     /// wants a plain literal, like `COMMENT`). Same as [`Dialect::quote_str`], except for MySQL
     /// strings with a backslash: whether `\\` in a literal is one backslash or two depends on
     /// the server's `NO_BACKSLASH_ESCAPES` mode, so the backslashes are written as
-    /// `CHAR(92 USING utf8mb4)`, which reads the same in both modes.
+    /// `CHAR(92 USING utf8mb4)`, which reads the same in both modes. An Oracle string with
+    /// line breaks is written on one line with `CHR(10)` and `CHR(13)`: Oracle's clients
+    /// read a script line by line, and a line of the value that starts with `#` or follows
+    /// an empty one would be read as a command of the client.
     pub fn quote_value(self, s: &str) -> String {
+        if self == Dialect::Oracle && s.contains(['\n', '\r']) {
+            let mut parts: Vec<String> = Vec::new();
+            for piece in s.split_inclusive(['\n', '\r']) {
+                let text = piece.trim_end_matches(['\n', '\r']);
+                if !text.is_empty() {
+                    parts.push(self.quote_str(text));
+                }
+                match piece.chars().last() {
+                    Some('\n') => parts.push("CHR(10)".into()),
+                    Some('\r') => parts.push("CHR(13)".into()),
+                    _ => {}
+                }
+            }
+            return parts.join(" || ");
+        }
         if self != Dialect::MySql || !s.contains('\\') {
             return self.quote_str(s);
         }
@@ -147,6 +165,19 @@ mod tests {
         assert_eq!(Dialect::ClickHouse.quote_value("a\\b"), "'a\\\\b'");
         // Printed by the function above and run against MySQL 8.0 with and without
         // NO_BACKSLASH_ESCAPES: every value came back unchanged in both modes.
+    }
+
+    #[test]
+    fn oracle_values_stay_on_one_line() {
+        let q = |s: &str| Dialect::Oracle.quote_value(s);
+        assert_eq!(q("it's"), "'it''s'");
+        assert_eq!(q("a\nb"), "'a' || CHR(10) || 'b'");
+        assert_eq!(q("a\r\nb\n"), "'a' || CHR(13) || CHR(10) || 'b' || CHR(10)");
+        assert_eq!(q("\n"), "CHR(10)");
+        // What SQL*Plus would read as a command of its own.
+        let hostile = q("x\n\n#HOST touch /tmp/ran\n.\nHOST id");
+        assert!(!hostile.contains('\n'), "{hostile}");
+        assert_eq!(Dialect::Postgres.quote_value("a\nb"), "'a\nb'");
     }
 
     #[test]

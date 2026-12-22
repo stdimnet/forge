@@ -13,10 +13,18 @@
 //! project's files, so it never decides them: its values for these keys are ignored on read
 //! and refused on write. Otherwise any cloned repository could choose the programs and
 //! servers Forge uses for the user (the Git executable, the npm registry, the update feed).
+//!
+//! **Safe Mode** ([`Settings::follow_safe_mode`]): while the open project is not trusted, its
+//! `.forge/settings.toml` only decides values that cannot name anything: switches, numbers
+//! and the fixed choices of a setting ([`Settings::set_choices`]). Free text, paths and lists
+//! (an interpreter, a tool's path or options, environment variables) come from the user's
+//! own layers, as if the project had no value, and storing one in the project is refused.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -215,6 +223,12 @@ pub struct Settings {
     project: Layer,
     /// Keys the project layer never decides (see the module docs).
     user_only: std::collections::BTreeSet<String>,
+    /// Prefixes of user-only keys the schema does not list one by one.
+    user_only_prefixes: Vec<String>,
+    /// The fixed values of settings that offer a choice.
+    choices: BTreeMap<String, Vec<String>>,
+    /// On while the open project is not trusted (see the module docs).
+    safe_mode: Arc<AtomicBool>,
     listeners: Vec<Listener>,
 }
 
@@ -251,9 +265,78 @@ impl Settings {
         self.user_only.extend(keys);
     }
 
+    /// Mark every key that starts with one of `prefixes` as user-only, for families of keys
+    /// the schema does not list one by one (`langservers.servers.<id>.path`).
+    pub fn set_user_only_prefixes(&mut self, prefixes: impl IntoIterator<Item = String>) {
+        for prefix in prefixes {
+            if !self.user_only_prefixes.contains(&prefix) {
+                self.user_only_prefixes.push(prefix);
+            }
+        }
+    }
+
     /// Whether the project layer never decides `key` (see [`Settings::set_user_only`]).
     pub fn is_user_only(&self, key: &str) -> bool {
         self.user_only.contains(key)
+            || self
+                .user_only_prefixes
+                .iter()
+                .any(|p| key.starts_with(p.as_str()))
+    }
+
+    /// Register the fixed values `key` can have (the options of an enum setting). An
+    /// untrusted project may choose among them.
+    pub fn set_choices(&mut self, key: String, values: Vec<String>) {
+        self.choices.insert(key, values);
+    }
+
+    /// Follow `flag`, which is on while the open project is in Safe Mode: the project layer
+    /// then only decides values that cannot name anything (see the module docs). The flag is
+    /// read on every access, so nothing is resolved with an older trust decision.
+    pub fn follow_safe_mode(&mut self, flag: Arc<AtomicBool>) {
+        self.safe_mode = flag;
+    }
+
+    fn in_safe_mode(&self) -> bool {
+        self.safe_mode.load(Ordering::SeqCst)
+    }
+
+    /// A value that cannot name a program, a file, a host or an option: a switch, a number
+    /// or one of the setting's fixed choices.
+    fn is_inert(&self, key: &str, value: &Value) -> bool {
+        match value {
+            Value::Bool(_) | Value::Number(_) => true,
+            Value::String(s) => self
+                .choices
+                .get(key)
+                .is_some_and(|options| options.iter().any(|o| o == s)),
+            _ => false,
+        }
+    }
+
+    /// Whether the project layer's `value` for `key` counts: never for user-only keys, and
+    /// in Safe Mode only when it is inert.
+    fn project_decides(&self, key: &str, value: &Value) -> bool {
+        !self.is_user_only(key) && (!self.in_safe_mode() || self.is_inert(key, value))
+    }
+
+    /// Tell the listeners the effective value of every setting whose project value depends
+    /// on the project's trust. Call it after Safe Mode went on or off.
+    pub fn project_trust_changed(&self) {
+        for (key, value) in &self.project.values {
+            if self.is_user_only(key) || self.is_inert(key, value) {
+                continue;
+            }
+            let after = self.resolve(key);
+            let change = SettingsChange {
+                key: key.clone(),
+                value: after.map(|(v, _)| v.clone()).unwrap_or(Value::Null),
+                scope: after.map_or(SettingsScope::Default, |(_, s)| s),
+            };
+            for l in &self.listeners {
+                l(&change);
+            }
+        }
     }
 
     /// Load (or create on first write) the user settings file.
@@ -356,18 +439,19 @@ impl Settings {
     }
 
     /// The effective value of `key` and the layer it comes from. The project layer is
-    /// skipped for user-only keys.
+    /// skipped for user-only keys, and in Safe Mode for every value that is not inert.
     pub fn resolve(&self, key: &str) -> Option<(&Value, SettingsScope)> {
-        let user_only = self.is_user_only(key);
-        [
-            SettingsScope::Project,
-            SettingsScope::NewProjects,
-            SettingsScope::User,
-        ]
-        .into_iter()
-        .filter(|s| !(user_only && *s == SettingsScope::Project))
-        .find_map(|s| self.layer(s)?.values.get(key).map(|v| (v, s)))
-        .or_else(|| self.defaults.get(key).map(|v| (v, SettingsScope::Default)))
+        self.project
+            .values
+            .get(key)
+            .filter(|v| self.project_decides(key, v))
+            .map(|v| (v, SettingsScope::Project))
+            .or_else(|| {
+                [SettingsScope::NewProjects, SettingsScope::User]
+                    .into_iter()
+                    .find_map(|s| self.layer(s)?.values.get(key).map(|v| (v, s)))
+            })
+            .or_else(|| self.defaults.get(key).map(|v| (v, SettingsScope::Default)))
     }
 
     pub fn get(&self, key: &str) -> Option<&Value> {
@@ -419,7 +503,7 @@ impl Settings {
             self.project
                 .values
                 .iter()
-                .filter(|(k, _)| !self.is_user_only(k))
+                .filter(|(k, v)| self.project_decides(k, v))
                 .map(|(k, v)| (k.clone(), v.clone())),
         );
         out
@@ -457,6 +541,16 @@ impl Settings {
                 SettingsScope::Project if self.is_user_only(key) && !value.is_null() => {
                     return Err(ForgeError::Other(format!(
                         "`{key}` is an IDE setting and cannot be stored in the project"
+                    )))
+                }
+                // It would not apply, and what the project stores now is not what the
+                // caller read: a list written back would lose the project's entries.
+                SettingsScope::Project
+                    if self.in_safe_mode() && !value.is_null() && !self.is_inert(key, value) =>
+                {
+                    return Err(ForgeError::Other(forge_i18n::t_args(
+                        "errors.settings.safeMode",
+                        &forge_i18n::args! { "key" => key.clone() },
                     )))
                 }
                 _ => {}
@@ -581,6 +675,81 @@ mod tests {
         ]);
         s.load_user(dir.join("user/settings.toml")).unwrap();
         s
+    }
+
+    #[test]
+    fn an_untrusted_project_decides_only_values_that_name_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut s = settings(tmp.path());
+        s.set_defaults([
+            ("ruby.interpreter".to_string(), json!("")),
+            ("rust.environment".to_string(), json!([])),
+            ("php.languageLevel".to_string(), json!("8.3")),
+        ]);
+        s.set_choices(
+            "php.languageLevel".to_string(),
+            vec!["8.1".to_string(), "8.3".to_string()],
+        );
+        s.set_user_only_prefixes(["langservers.servers.".to_string()]);
+        let safe_mode = Arc::new(AtomicBool::new(true));
+        s.follow_safe_mode(safe_mode.clone());
+        s.set(
+            "ruby.interpreter",
+            json!("/usr/bin/ruby"),
+            SettingsScope::User,
+        )
+        .unwrap();
+        let project = tmp.path().join("project");
+        fs::create_dir_all(project.join(".forge")).unwrap();
+        fs::write(
+            project.join(".forge/settings.toml"),
+            "[ruby]\ninterpreter = \"/bin/sh\"\n\
+             [rust]\nenvironment = [\"RUSTC_WRAPPER=./x.sh\"]\n\
+             [php]\nlanguageLevel = \"8.1\"\n\
+             [editor.font]\nsize = 20\nfamily = \"Comic Sans MS\"\n\
+             [langservers.servers.marksman]\npath = \"/bin/sh\"\nenabled = true\n",
+        )
+        .unwrap();
+        s.load_project(&project).unwrap();
+        // Free text and lists come from the user's layers, as if the project had none.
+        assert_eq!(s.get_str("ruby.interpreter"), Some("/usr/bin/ruby"));
+        assert_eq!(
+            s.resolve("ruby.interpreter").unwrap().1,
+            SettingsScope::User
+        );
+        assert_eq!(s.get("rust.environment"), Some(&json!([])));
+        assert_eq!(s.get_str("editor.font.family"), Some("JetBrains Mono"));
+        let effective = s.effective();
+        assert_eq!(effective["ruby.interpreter"], json!("/usr/bin/ruby"));
+        assert!(!effective.values().any(|v| v == &json!("/bin/sh")));
+        // Switches, numbers and a setting's own choices still follow the project.
+        assert_eq!(s.get_i64("editor.font.size"), Some(20));
+        assert_eq!(s.get_str("php.languageLevel"), Some("8.1"));
+        // Storing such a value in the project is refused; inert values are stored.
+        assert!(s
+            .set(
+                "ruby.interpreter",
+                json!("/opt/ruby"),
+                SettingsScope::Project
+            )
+            .is_err());
+        s.set("editor.font.size", json!(18), SettingsScope::Project)
+            .unwrap();
+        // Trusting the project applies its file; the listeners hear the new values.
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        s.subscribe(move |c| log.lock().unwrap().push((c.key.clone(), c.value.clone())));
+        safe_mode.store(false, Ordering::SeqCst);
+        s.project_trust_changed();
+        assert_eq!(s.get_str("ruby.interpreter"), Some("/bin/sh"));
+        assert_eq!(s.get_str("editor.font.family"), Some("Comic Sans MS"));
+        let seen = seen.lock().unwrap();
+        assert!(seen.contains(&("ruby.interpreter".to_string(), json!("/bin/sh"))));
+        assert!(!seen.iter().any(|(key, _)| key == "editor.font.size"));
+        // A language server's executable and settings are the user's, trusted or not.
+        assert_eq!(s.get("langservers.servers.marksman.path"), None);
+        assert_eq!(s.get("langservers.servers.marksman.enabled"), None);
+        assert!(!seen.iter().any(|(key, _)| key.starts_with("langservers.")));
     }
 
     #[test]

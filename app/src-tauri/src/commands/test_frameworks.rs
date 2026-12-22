@@ -5,7 +5,7 @@
 //! `phpforge-test-frameworks` and `forge_process::test_history`.
 //!
 //! Codeception and Behat write JUnit reports into a folder that is read when the run exits
-//! and then deleted: the system temp dir when the project and the interpreter are local,
+//! and then deleted: Forge's cache folder when the project and the interpreter are local,
 //! otherwise `.forge/test-reports/<run>` in the project, which the interpreter (Docker, SSH,
 //! WSL, a remote project) reaches through its path mappings.
 
@@ -32,7 +32,7 @@ use crate::commands::php_interpreters as interpreters;
 use crate::commands::workspace::blocking;
 use crate::state::AppState;
 
-/// Folder of JUnit reports inside the project when the run cannot use the temp dir.
+/// Folder of JUnit reports inside the project when the run cannot use the cache folder.
 const PROJECT_REPORTS: &str = ".forge/test-reports";
 
 /// Whether a configuration type is built here (Pest, Codeception, Behat, PHPSpec).
@@ -89,7 +89,7 @@ pub(crate) fn from_runtools(
 /// Where a run's JUnit reports go and how they are read back.
 #[derive(Debug, Clone)]
 pub(crate) enum ReportDir {
-    /// A local folder (the system temp dir).
+    /// A local folder (Forge's cache folder).
     Local(PathBuf),
     /// A project folder read through the backend.
     Project(String),
@@ -228,8 +228,8 @@ fn collect_build_reports(backend: &dyn Backend, dir: &str, depth: usize, out: &m
     }
 }
 
-/// The folder a run's reports go to and the path the tool gets for it: the system temp
-/// dir when the project and the program are local (`local`), otherwise
+/// The folder a run's reports go to and the path the tool gets for it: Forge's cache
+/// folder when the project and the program are local (`local`), otherwise
 /// `.forge/test-reports/<run>[-<suffix>]` in the project, which interpreters and run
 /// targets (Docker, SSH, WSL, a remote project) reach through their path mappings.
 pub(crate) fn report_dir(
@@ -252,7 +252,12 @@ pub(crate) fn report_dir(
         safe = format!("{safe}-{suffix}");
     }
     if local {
-        let dir = std::env::temp_dir().join("forge-test-reports").join(&safe);
+        // The user's own cache folder: `/tmp` is shared, and whoever makes the folder there
+        // first decides where the tools write and what Forge reads as results.
+        let dir = dirs::cache_dir()
+            .map(|d| d.join("forge").join("test-reports"))
+            .unwrap_or_else(|| std::env::temp_dir().join("forge-test-reports"))
+            .join(&safe);
         (dir.to_string_lossy().into_owned(), ReportDir::Local(dir))
     } else {
         let rel = format!("{PROJECT_REPORTS}/{safe}");

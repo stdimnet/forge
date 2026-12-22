@@ -31,10 +31,32 @@ const REMOTE: &str = "ssh://";
 /// Catalog language servers that run project code even when the server itself is installed
 /// outside the project: ESLint and Tailwind CSS load JavaScript config files, rust-analyzer
 /// runs build scripts and proc macros, and the Ruby, Java, Kotlin and C# servers run the
-/// project's Bundler, Gradle, Maven or MSBuild files.
+/// project's Bundler, Gradle, Maven or MSBuild files. The TypeScript servers (and Vue's and
+/// Astro's, which sit on them) run the TypeScript of the project's `node_modules`, Svelte's
+/// imports `svelte.config.js`, Twiggy runs the project's `bin/console` and ZLS its
+/// `build.zig`. Angular's server loads the project's TypeScript as well, Prisma's imports
+/// `prisma.config.ts`, texlab has latexmk evaluate the project's `.latexmkrc` (Perl), and
+/// basedpyright runs the `python` of a `.venv` in the project to ask for its version. The
+/// Lua server loads the Lua files a project's `.luarc.json` names as third-party addons,
+/// Deno installs npm packages with their scripts when a file is saved, and ty has uv build
+/// the dependencies a script's header names.
 pub const SERVERS_RUNNING_PROJECT_CODE: &[&str] = &[
     "vscode-eslint-language-server",
     "tailwindcss-language-server",
+    "typescript-language-server",
+    "vtsls",
+    "vue-language-server",
+    "astro-ls",
+    "svelteserver",
+    "ngserver",
+    "prisma-language-server",
+    "texlab",
+    "basedpyright",
+    "ty",
+    "lua-language-server",
+    "deno",
+    "twiggy-language-server",
+    "zls",
     "rust-analyzer",
     "ruby-lsp",
     "jdtls",
@@ -203,6 +225,12 @@ impl SafeMode {
         self.0.store(on, Ordering::SeqCst);
     }
 
+    /// The flag itself, for what follows Safe Mode without depending on this crate (the
+    /// settings store: `forge_core::Settings::follow_safe_mode`).
+    pub fn flag(&self) -> Arc<AtomicBool> {
+        self.0.clone()
+    }
+
     /// `Err` with [`refusal`] when Safe Mode is on. `what` names the refused action
     /// ("Running run configurations").
     pub fn check(&self, what: &str) -> Result<()> {
@@ -225,6 +253,20 @@ pub fn refusal(what: &str) -> String {
         "errors.safeMode.refused",
         &forge_i18n::args! { "what" => what },
     )
+}
+
+/// A folder of the user's own to start programs in for an untrusted project, in place of
+/// the project's folder, and for programs that belong to no project (installing a tool),
+/// in place of the shared temp folder: an interpreter or a tool's launcher reads files of
+/// the folder it starts in (Python imports modules from it, rustup takes the toolchain from
+/// its `rust-toolchain.toml`). It is empty and lies in Forge's cache folder, whose parents
+/// are the user's, too; the home folder when it cannot be made.
+pub fn neutral_dir() -> std::path::PathBuf {
+    let made = dirs::cache_dir()
+        .map(|d| d.join("forge").join("safe-mode"))
+        .filter(|d| std::fs::create_dir_all(d).is_ok());
+    made.or_else(dirs::home_dir)
+        .unwrap_or_else(std::env::temp_dir)
 }
 
 /// Where the target of an SSH terminal session (Tools | Start SSH Session…) comes from.
@@ -380,7 +422,9 @@ pub fn parent_location(project: &str) -> Option<String> {
 /// `--require=/project/x.js`). Paths are compared with [`forge_core::paths::is_within`]:
 /// as written (verbatim prefixes, separators, `..`, letter case where the file system
 /// ignores it) and as this machine resolves them (symlinks, `/proc/self/root/…`). Remote
-/// roots are compared as written.
+/// roots are compared as written. A path below `/proc` or `/dev/fd` counts as the project's:
+/// what `/proc/self/cwd/tool` names depends on the process that opens it, and the program
+/// Forge starts runs in the project's folder.
 pub fn runs_project_program(root: &Path, program: &str, args: &[String]) -> bool {
     let inside = |p: &str| {
         let p = p.trim();
@@ -395,6 +439,9 @@ pub fn runs_project_program(root: &Path, program: &str, args: &[String]) -> bool
         if p.is_empty() || !(p.contains('/') || p.contains('\\')) {
             return false;
         }
+        if depends_on_the_process(p) {
+            return true;
+        }
         let path = if is_absolute(&p.replace('\\', "/")) {
             PathBuf::from(p)
         } else {
@@ -405,9 +452,66 @@ pub fn runs_project_program(root: &Path, program: &str, args: &[String]) -> bool
     inside(program) || args.iter().any(|a| inside(a))
 }
 
+/// Whether the absolute path `path` is below `/proc` or `/dev/fd` once `.` and `..` are
+/// taken out: such a name means something else in every process.
+fn depends_on_the_process(path: &str) -> bool {
+    if !path.starts_with('/') {
+        return false;
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            part => parts.push(part),
+        }
+    }
+    matches!(parts.as_slice(), ["proc", ..] | ["dev", "fd", ..])
+}
+
 /// Whether the catalog server `id` runs project code (see [`SERVERS_RUNNING_PROJECT_CODE`]).
 pub fn server_runs_project_code(id: &str) -> bool {
     SERVERS_RUNNING_PROJECT_CODE.contains(&id)
+}
+
+/// What a language server's environment gets in Safe Mode. A server starts in the
+/// project's folder, and on Windows a program named without a folder is looked for there
+/// first: by `cmd.exe` (the `.cmd` launchers of npm packages run `node` this way) and by
+/// Node.js when a server starts its tools (`shellcheck`, `python`). The variable is
+/// Windows' own switch for leaving the current folder out; it means nothing elsewhere.
+pub const SAFE_SERVER_ENV: (&str, &str) = ("NoDefaultCurrentDirectoryInExePath", "1");
+
+/// The arguments the language server `command` starts with in Safe Mode, when they are
+/// not `args`. clangd runs the compilers its `--query-driver` names to ask them for their
+/// include paths, with the `-specs=` file a project's `.clangd` adds to the command line,
+/// and such a file tells GCC which programs to run. Without the option clangd runs no
+/// compiler.
+pub fn safe_server_args(id: &str, command: &str, args: &[String]) -> Option<Vec<String>> {
+    let program = split(&normalize(command))
+        .1
+        .rsplit('/')
+        .next()?
+        .to_ascii_lowercase();
+    if id != "clangd" && !program.starts_with("clangd") {
+        return None;
+    }
+    // LLVM takes one or two dashes, and the value after `=` or as the next argument.
+    let names_option = |a: &str| matches!(a, "-query-driver" | "--query-driver");
+    let mut kept = Vec::with_capacity(args.len());
+    let mut value_follows = false;
+    for arg in args {
+        if std::mem::take(&mut value_follows) {
+            continue;
+        }
+        match arg.split_once('=') {
+            Some((name, _)) if names_option(name) => {}
+            None if names_option(arg) => value_follows = true,
+            _ => kept.push(arg.clone()),
+        }
+    }
+    (kept.len() != args.len()).then_some(kept)
 }
 
 fn absolute_key(path: &str) -> Result<String> {
@@ -475,6 +579,32 @@ fn same(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clangd_queries_no_compiler_in_safe_mode() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let given = args(&[
+            "--background-index",
+            "--query-driver=/usr/bin/gcc,/usr/bin/g++",
+            "-query-driver",
+            "/usr/bin/**",
+            "--clang-tidy",
+        ]);
+        let kept = Some(args(&["--background-index", "--clang-tidy"]));
+        assert_eq!(safe_server_args("clangd", "/usr/bin/clangd", &given), kept);
+        // Also a clangd the user registered under another id.
+        assert_eq!(
+            safe_server_args("my-cpp", r"C:\LLVM\bin\clangd.exe", &given),
+            kept
+        );
+        assert_eq!(safe_server_args("my-cpp", "clangd-19", &given), kept);
+        // Nothing to take away, or another server.
+        assert_eq!(
+            safe_server_args("clangd", "clangd", &args(&["--clang-tidy"])),
+            None
+        );
+        assert_eq!(safe_server_args("gopls", "/usr/bin/gopls", &given), None);
+    }
 
     #[test]
     fn ssh_sessions_to_project_servers_ask_in_safe_mode() {
@@ -698,6 +828,39 @@ mod tests {
             &["/opt/x/server.js".into()]
         ));
         assert!(server_runs_project_code("rust-analyzer"));
+        assert!(server_runs_project_code("typescript-language-server"));
+        for id in [
+            "ngserver",
+            "prisma-language-server",
+            "texlab",
+            "basedpyright",
+            "ty",
+            "lua-language-server",
+            "deno",
+        ] {
+            assert!(server_runs_project_code(id), "{id}");
+        }
+        // Pyright asks the interpreter of the settings or the `PATH`, never the project's.
+        assert!(!server_runs_project_code("pyright"));
+        // What these name depends on the process that opens them.
+        for program in [
+            "/proc/self/cwd/tool",
+            "/proc/1234/cwd/bin/ruby",
+            "/usr/../proc/self/cwd/tool",
+            "/dev/fd/3",
+        ] {
+            assert!(runs_project_program(root, program, &none), "{program}");
+        }
+        assert!(runs_project_program(
+            root,
+            "node",
+            &["--require=/proc/self/cwd/x.js".into()]
+        ));
+        assert!(!runs_project_program(
+            root,
+            "/usr/bin/php",
+            &["--log=/dev/null".into()]
+        ));
     }
 
     #[test]

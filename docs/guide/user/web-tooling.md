@@ -199,8 +199,8 @@ Authorization: Bearer {{$auth.token("shop-api")}}
   code on a loopback port (the `Redirect URL`'s, else a free one).
 - `Client Credentials: "in body"` sends the client secret in the form instead of
   `Authorization: Basic`.
-- Tokens are kept in memory for the IDE session and refreshed with their refresh token when
-  they expire. Tools | HTTP Client | Clear OAuth Tokens forgets them.
+- Tokens are kept in memory until the project or the IDE closes and are refreshed with their
+  refresh token when they expire. Tools | HTTP Client | Clear OAuth Tokens forgets them.
 
 ![An OAuth request](../../screenshots/web-tooling-http-oauth.png)
 

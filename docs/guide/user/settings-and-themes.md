@@ -60,7 +60,15 @@ All other options are IDE settings and are never taken from a project's
 `.forge/settings.toml`, even when the file contains them: a cloned repository cannot choose,
 for example, the Git executable, the npm registry Forge installs language servers from, the
 update channel or the update feed. Forge ignores such values and refuses to store them in the
-project.
+project. The same goes for everything on Settings | Languages & Frameworks | Language Servers
+(a server's path, arguments, settings and whether it is on).
+
+While a project is in [Safe Mode](project-trust.md), its file decides even less: only
+switches, numbers and choices from a fixed list apply (tab size, code style options, a
+language level). A project setting that holds free text, a path, a list or environment
+variables is ignored until you trust the project, because it can name a program Forge would
+start; your user settings are used instead, and such a setting cannot be changed for the
+project meanwhile. Trusting the project applies its file at once.
 
 ### Settings for New Projects
 

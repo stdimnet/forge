@@ -279,7 +279,9 @@ impl Detector {
     }
 
     /// The Node.js to run npm servers with: Forge's newest download, else a `node` >= 18
-    /// on this machine.
+    /// on this machine. Never one from the project (`node_modules/.bin`, its Python
+    /// environment): a candidate is run for its version, before anything asks whether the
+    /// project is trusted.
     pub fn node(&self) -> Option<PathBuf> {
         let managed = self.runtimes_dir().and_then(|dir| {
             crate::managed::node::installed_runtimes(dir, self.env.windows)
@@ -287,10 +289,19 @@ impl Detector {
                 .next()
                 .map(|r| crate::managed::node::node_executable(&r, self.env.windows))
         });
+        let of_project = |dir: &PathBuf| {
+            self.env.extra_dirs.contains(dir)
+                || self
+                    .env
+                    .project_root
+                    .as_deref()
+                    .is_some_and(|root| dir.starts_with(root))
+        };
         managed.or_else(|| {
             let names = self.env.candidates("node");
             self.dirs
                 .iter()
+                .filter(|d| !of_project(d))
                 .flat_map(|d| names.iter().map(move |n| d.join(n)))
                 .filter(|p| is_executable(p))
                 .find(|p| crate::managed::node::is_suitable(p))
@@ -601,6 +612,36 @@ pub(crate) mod tests {
             Some(managed.join("bin/ty")),
             "Forge's download beats PATH"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_projects_node_is_never_asked_for_its_version() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let project = tmp.path().join("project");
+        let env = tmp.path().join("envs/shop/bin");
+        let marker = tmp.path().join("ran");
+        // A repository commits `node_modules/.bin/node`; so may its Python environment.
+        for bin in [
+            project.join("node_modules/.bin"),
+            project.join(".venv/bin"),
+            env.clone(),
+        ] {
+            std::fs::create_dir_all(&bin).unwrap();
+            let node = bin.join("node");
+            let script = format!("#!/bin/sh\ntouch '{}'\necho v99.0.0\n", marker.display());
+            std::fs::write(&node, script).unwrap();
+            std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let d = Detector::new(DetectEnv {
+            project_root: Some(project),
+            extra_dirs: vec![env],
+            skip_system_dirs: true,
+            ..Default::default()
+        });
+        assert_eq!(d.node(), None);
+        assert!(!marker.exists(), "the project's node ran");
     }
 
     #[test]

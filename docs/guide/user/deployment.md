@@ -81,6 +81,9 @@ folders selected in the Project view, or on the file in the editor:
 
 Folders are transferred with everything in them. Files and folders matching "Exclude items by
 name" (`.git`, `.idea`, `.DS_Store`, `.forge`, … by default) and excluded paths are skipped.
+So is a file on the server whose name contains `\` (or, on Windows, `:`): Forge reads `\` as a
+path separator, and a server could otherwise name a file `.git\config` to have it downloaded
+into the excluded `.git` folder. Such files are not listed, downloaded or deleted.
 
 ![Deployment in the Project view](../../screenshots/deployment-upload-menu.png)
 

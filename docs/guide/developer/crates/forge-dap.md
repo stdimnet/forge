@@ -43,7 +43,8 @@ with the same `debug_*` commands and `debug://*` events.
   adapters that announce `initialized` early, like GDB, breakpoints go first), stopped /
   continued / output / thread / breakpoint / terminated / exited / module / process / memory /
   capabilities / invalidated events, the reverse requests `runInTerminal` (Forge starts the
-  program with its output in the console) and `startDebugging` (child sessions; when Forge
+  program with its output in the console; only for a session that launches a program, never
+  for one that attached to a process or server) and `startDebugging` (child sessions; when Forge
   started the parent's adapter as a TCP server, the child connects to that same server, as
   js-debug needs). Requests:
   threads, stackTrace, scopes, variables, setVariable / setExpression, evaluate (watch, repl,

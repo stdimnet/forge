@@ -99,7 +99,7 @@ pub fn read_archive(bytes: &[u8]) -> Result<SettingsArchive, String> {
         if entry.is_dir() {
             continue;
         }
-        let name = entry.name().to_string();
+        let name = entry.name().map_err(|e| e.to_string())?.into_owned();
         let known = name == MANIFEST
             || name == SETTINGS_ENTRY
             || settings_groups()

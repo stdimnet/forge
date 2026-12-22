@@ -82,6 +82,9 @@ pub fn closing(app: &AppHandle) {
     if let Some(report) = app.state::<LifecycleState>().0.close() {
         emit(app, &report);
     }
+    if let Some(http) = app.try_state::<crate::commands::scratches::HttpClientState>() {
+        http.forget();
+    }
 }
 
 /// A project opened in this window: `closing` of one still open, `opened`, then `ready` once

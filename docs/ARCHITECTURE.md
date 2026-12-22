@@ -831,7 +831,9 @@ or without Git, for local and remote projects.
   `main`. `startup::begin` (called from `setup`) opens the splash unless `appearance.showSplash`
   is off and runs the loading steps on the `forge-startup` thread: keymap, plugin listeners and
   servers, the CLI / `forge://` / last project (`system.reopenLastProject`) with framework
-  detection, language server registration, file watcher, data sources, Docker, the update
+  detection (after the paths of the command line are resolved, the process leaves the folder
+  it was started in for the home folder, `leave_launch_folder`: a program started without a
+  folder of its own must not run in the project), language server registration, file watcher, data sources, Docker, the update
   check. Then it creates `main` hidden; the UI calls `startup_workbench_ready` after its first
   render, Rust shows `main` and closes the splash (after 20 s it shows `main` anyway). Closing
   the splash early quits Forge. Open requests (second launch, `forge://` links) are queued
@@ -1669,8 +1671,21 @@ is 145 MiB.
   only outside Safe Mode), `terminal_open` (shell and environment from the user layer only,
   `Settings::get_without_project_as`). Language servers: `commands::lsp::SafeModeLauncher`
   wraps the backend's launcher and refuses project-local binaries and
-  `forge_trust::SERVERS_RUNNING_PROJECT_CODE`. New commands that start project programs must
+  `forge_trust::SERVERS_RUNNING_PROJECT_CODE`; clangd starts without `--query-driver`
+  (`forge_trust::safe_server_args`) and every server with `forge_trust::SAFE_SERVER_ENV`.
+  A server added to the catalog starts in Safe Mode unless it is on that list: check what
+  it runs or loads from the project first. New commands that start project programs must
   check it too.
+- What Safe Mode holds back without a check in each command: the **project settings layer**
+  (`Settings::follow_safe_mode`: only booleans, numbers and a setting's declared enum options
+  count, so no project setting names a program, path or command line; writes of other values
+  to the project scope are refused), **git** in the project folder
+  (`forge_vcs::refuse_git_in`, held by `AppState::hold_git` from `switch_project` and
+  `refresh_safe_mode`; every `forge_vcs::cmd` call and `Repo::open` checks it) and the
+  **project's data sources** (`DbService::with_project_hold`). Probes of the user's own tools
+  (`python -c`, rustup's proxies) start in `state::neutral_dir(&BackendInfo)`
+  (`forge_trust::neutral_dir()` on this machine, `/` on a remote project's host), never in
+  the project folder, whose files they would read (`rust-toolchain.toml`, a `debugpy.py`).
 - IPC (`src/ipc/trust.ts`): `trust_check({ path }) -> TrustCheck` (before opening a local
   folder), `trust_status() -> TrustStatus | null`, `trust_project({ path?, location? })`,
   `trust_locations()`, `trust_location_add({ path })`, `trust_location_remove({ key })`;
@@ -4340,7 +4355,9 @@ the keymap resolver.
   (refused in Safe Mode for plugins with `process` or project writes),
   `plugin_host_read_file`, `plugin_host_write_file` (project writes refused in Safe Mode),
   `plugin_host_fetch({ pluginId, request })`, `plugin_host_run` (always refused in Safe Mode),
-  `plugin_host_setting_get/set`, `marketplace_list({ query, refresh }) -> MarketplaceView`,
+  `plugin_host_check_command({ pluginId, action })` (asked before `forge.commands.execute`
+  runs an IDE action: the plugin's own commands, `forge_plugins::permissions::FREE_ACTIONS`
+  and the granted `permissions.commands` pass), `plugin_host_setting_get/set`, `marketplace_list({ query, refresh }) -> MarketplaceView`,
   `marketplace_install({ id, version? })` (download, size + SHA-256 + optional Ed25519 from
   `plugins.marketplace.trustedKeys`, listing must match the package), `marketplace_updates()`,
   `marketplace_token_status() -> { url, scope, set }`, `marketplace_token_set({ token? })`

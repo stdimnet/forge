@@ -76,6 +76,32 @@ pub fn plugins_validate_manifest(request_json: &str) -> String {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct CheckCommandRequest {
+    manifest: String,
+    granted: Permissions,
+    action: String,
+}
+
+/// `{ manifest, granted, action }` → `{}` when the plugin may run the IDE action with
+/// `forge.commands.execute`, as `plugin_host_check_command` decides it.
+#[wasm_bindgen]
+pub fn plugins_check_command(request_json: &str) -> String {
+    let req: CheckCommandRequest = match serde_json::from_str(request_json) {
+        Ok(r) => r,
+        Err(e) => return error(e),
+    };
+    let manifest = match PluginManifest::parse(&req.manifest) {
+        Ok(m) => m,
+        Err(e) => return error(e),
+    };
+    match forge_plugins::permissions::check_command(&manifest, &req.granted, &req.action) {
+        Ok(()) => to_json(&serde_json::json!({})),
+        Err(e) => error(e),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct LaunchProfileRequest {
     /// The packs asked for, as `--packs` takes them (`phpforge,webforge`, `none`, `all`).
     spec: String,

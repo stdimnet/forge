@@ -1801,6 +1801,12 @@ export function pio_command(request_json: string): string;
 export function pio_project(request_json: string): string;
 
 /**
+ * `{ manifest, granted, action }` → `{}` when the plugin may run the IDE action with
+ * `forge.commands.execute`, as `plugin_host_check_command` decides it.
+ */
+export function plugins_check_command(request_json: string): string;
+
+/**
  * `{ spec, plugins: [{ id, pack, depends, required }] }` → `ProfileView`, as the
  * `launch_profile` command answers for a Forge started with those packs.
  */
@@ -3158,6 +3164,7 @@ export interface InitOutput {
     readonly php_source_roots: (a: number, b: number, c: number) => void;
     readonly pio_command: (a: number, b: number, c: number) => void;
     readonly pio_project: (a: number, b: number, c: number) => void;
+    readonly plugins_check_command: (a: number, b: number, c: number) => void;
     readonly plugins_launch_profile: (a: number, b: number, c: number) => void;
     readonly plugins_load_icon_theme: (a: number, b: number, c: number) => void;
     readonly plugins_marketplace: (a: number, b: number, c: number) => void;

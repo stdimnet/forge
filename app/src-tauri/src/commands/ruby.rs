@@ -401,8 +401,9 @@ pub fn ruby_gem_install_command(gem: String, state: State<'_, AppState>) -> Resu
         .as_ref()
         .is_some_and(|c| matches!(c.interpreter.manager.as_str(), "system" | "homebrew"));
     let c = rubyforge_lang_ruby::gem_install(&gem, &ctx, user).map_err(ForgeError::Other)?;
-    let mut cmd = to_command_line(c, &std::env::temp_dir());
-    cmd.cwd = std::env::temp_dir();
+    let dir = state.neutral_dir();
+    let mut cmd = to_command_line(c, &dir);
+    cmd.cwd = dir;
     Ok(cmd)
 }
 
@@ -419,7 +420,7 @@ pub fn ruby_lsp_install_command(state: State<'_, AppState>) -> Result<CommandLin
         .ok_or_else(|| ForgeError::Other("no user data folder for Ruby LSP".into()))?;
     let gem = s.tools.get("gem").cloned().unwrap_or_default();
     let c = rubyforge_sdk::lsp::install_command(&gem, &base, &chosen.interpreter.version);
-    let mut cmd = to_command_line(c, &std::env::temp_dir());
+    let mut cmd = to_command_line(c, &state.neutral_dir());
     cmd.env = rubyforge_sdk::command_env(&s, &base_path(), cfg!(windows));
     Ok(cmd)
 }
@@ -1003,23 +1004,43 @@ mod tests {
         let ruby = root.join("bin/ruby");
         std::fs::write(&ruby, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
         std::fs::set_permissions(&ruby, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // The untrusted project chooses its own `bin/ruby` in its settings file.
+        let choose = |program: &std::path::Path| {
+            std::fs::create_dir_all(root.join(".forge")).unwrap();
+            std::fs::write(
+                root.join(".forge/settings.toml"),
+                format!("[ruby]\ninterpreter = \"{}\"\n", program.display()),
+            )
+            .unwrap();
+        };
+        choose(&ruby);
         let state = AppState::for_tests(dir.path().join("trusted-projects.toml"));
         state.set_workspace(forge_core::Workspace::open(&root).unwrap());
         assert!(state.safe_mode.is_on());
-        // The untrusted project chooses its own `bin/ruby`.
-        state
-            .write_settings()
-            .set(
-                "ruby.interpreter",
-                serde_json::json!(ruby.to_string_lossy()),
-                forge_core::SettingsScope::Project,
-            )
-            .unwrap();
         let s = status(&state, true);
         assert!(!marker.exists(), "the project's ruby ran in Safe Mode");
         assert!(s
             .chosen
             .is_none_or(|c| c.interpreter.path != ruby.to_string_lossy()));
+        // Nor a program outside the project that its settings file names.
+        let outside = dir.path().join("ruby");
+        std::fs::write(
+            &outside,
+            format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o755)).unwrap();
+        choose(&outside);
+        state.set_workspace(forge_core::Workspace::open(&root).unwrap());
+        assert!(state.safe_mode.is_on());
+        let s = status(&state, true);
+        assert!(
+            !marker.exists(),
+            "a program the project chose ran in Safe Mode"
+        );
+        assert!(s
+            .chosen
+            .is_none_or(|c| c.interpreter.path != outside.to_string_lossy()));
         // A probe on the PATH is skipped the same way.
         let run = probe_runner(&root, true);
         assert_eq!(run(&ruby, &["-v".to_string()]), None);

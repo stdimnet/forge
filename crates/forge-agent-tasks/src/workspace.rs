@@ -344,7 +344,7 @@ fn is_absolute(p: &str) -> bool {
 }
 
 /// A relative path in normal form (`a/b`, `""` for the root). Refuses absolute paths, `..`
-/// that leaves the root and anything inside `.git`.
+/// that leaves the root and anything named `.git` or inside it, at any depth.
 pub fn normalize(path: &str) -> Result<String, String> {
     let p = path.trim().replace('\\', "/");
     if is_absolute(&p) {
@@ -365,10 +365,18 @@ pub fn normalize(path: &str) -> Result<String, String> {
             }
         }
     }
-    if parts.first().is_some_and(|s| s == ".git") {
+    if parts.iter().any(|s| is_dot_git(s)) {
         return Err("the .git folder is off limits".into());
     }
     Ok(parts.join("/"))
+}
+
+/// Whether a path segment names `.git` on some file system: case-insensitive ones (macOS,
+/// Windows) open it as `.GIT`, and Windows drops trailing dots and spaces.
+fn is_dot_git(segment: &str) -> bool {
+    segment
+        .trim_end_matches(['.', ' '])
+        .eq_ignore_ascii_case(".git")
 }
 
 #[cfg(test)]
@@ -407,6 +415,19 @@ mod tests {
         assert!(normalize("/etc/passwd").is_err());
         assert!(normalize("C:\\Windows").is_err());
         assert!(normalize(".git/config").is_err());
+        // Also as another file system would open it, and in a subfolder (a nested
+        // repository or a submodule's gitfile).
+        for path in [
+            ".GIT/config",
+            ".git./config",
+            ".Git /config",
+            "lib/.git",
+            "a/.git/x",
+        ] {
+            assert!(normalize(path).is_err(), "{path}");
+        }
+        assert_eq!(normalize(".gitignore").unwrap(), ".gitignore");
+        assert_eq!(normalize("docs/.git.md").unwrap(), "docs/.git.md");
         let (dir, w) = ws(&[]);
         let abs = dir.path().join("src/Order.php");
         assert_eq!(w.relative(&abs.to_string_lossy()).unwrap(), "src/Order.php");

@@ -199,6 +199,7 @@ pub fn open(project: &Path, base: &Path, r: &SandboxRef) -> Result<Sandbox, Stri
         } else {
             dir.join(prefix)
         },
+        git_dir: sandbox::git_dir_of(project, &dir)?,
         dir,
         base: r.base.clone(),
     })

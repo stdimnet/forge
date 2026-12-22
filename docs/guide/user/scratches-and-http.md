@@ -121,7 +121,9 @@ GET https://{{host}}/search
 - `@name = value` defines a file variable; `{{name}}` uses it in the URL, headers and body.
   Variables may refer to other variables. Unknown variables are left as they are.
 - **Body files**: a body line `< ./file.json` inserts the file as it is, `<@ ./file.json` also
-  substitutes variables in it. Paths are relative to the `.http` file.
+  substitutes variables in it. Paths are relative to the `.http` file and stay inside the
+  project. In [Safe Mode](project-trust.md) a symbolic link to a file outside the project is
+  not followed, for body files and for the environment files.
 - Comments start with `#` or `//`.
 
 ![Body from a file](../../screenshots/editor-polish-http-body-file.png)
@@ -171,8 +173,8 @@ A handler after a request, inline `> {% … %}` or in a file `> ./handler.js`, r
 response arrives. Forge implements a safe subset of PHPStorm's HTTP Client API without a
 JavaScript engine:
 
-- `client.global.set(name, value)`, `get`, `clear`, `clearAll`, `isEmpty` — globals live for
-  the IDE session and can be used as `{{name}}` in later requests;
+- `client.global.set(name, value)`, `get`, `clear`, `clearAll`, `isEmpty` — globals live until
+  the project or the IDE closes and can be used as `{{name}}` in later requests;
 - `client.test(name, function () { … })`, `client.assert(condition, message?)`,
   `client.log(…)`;
 - `response.status`, `response.body` (parsed JSON, else text) with `.a.b`, `["a"]`, `[0]`,

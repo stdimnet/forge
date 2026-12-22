@@ -8366,6 +8366,31 @@ export function pio_project(request_json) {
 }
 
 /**
+ * `{ manifest, granted, action }` → `{}` when the plugin may run the IDE action with
+ * `forge.commands.execute`, as `plugin_host_check_command` decides it.
+ * @param {string} request_json
+ * @returns {string}
+ */
+export function plugins_check_command(request_json) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.plugins_check_command(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        deferred2_0 = r0;
+        deferred2_1 = r1;
+        return getStringFromWasm0(r0, r1);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
  * `{ spec, plugins: [{ id, pack, depends, required }] }` → `ProfileView`, as the
  * `launch_profile` command answers for a Forge started with those packs.
  * @param {string} request_json
@@ -13096,6 +13121,9 @@ export function wsl_windows_path(request_json) {
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
+        __wbg___wbindgen_throw_41e9ee4f547fc59a: function(arg0, arg1) {
+            throw new Error(getStringFromWasm0(arg0, arg1));
+        },
         __wbg_getRandomValues_a608c4436c19407a: function() { return handleError(function (arg0, arg1) {
             globalThis.crypto.getRandomValues(getArrayU8FromWasm0(arg0, arg1));
         }, arguments); },

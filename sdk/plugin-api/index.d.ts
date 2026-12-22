@@ -77,7 +77,12 @@ export interface ForgeApi {
   commands: {
     /** Implement a command declared in `contributes.commands`. */
     register(id: string, handler: (...args: unknown[]) => unknown): Disposable;
-    /** Run any IDE action by its PHPStorm id (`ReformatCode`) or a plugin command. */
+    /**
+     * Run one of the plugin's own commands or an IDE action by its PHPStorm id. Actions
+     * that only show something (`GotoFile`, `ActivateProjectToolWindow`, `ShowSettings`)
+     * need no permission; every other action (`ReformatCode`, `Run`) must be listed in
+     * `permissions.commands`, or the call is rejected.
+     */
     execute(id: string): Promise<void>;
   };
   statusBar: {

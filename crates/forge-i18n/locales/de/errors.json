@@ -12,9 +12,11 @@
   "errors.safeMode.action.building-the-program-to-debug": "Das Erstellen des zu debuggenden Programms",
   "errors.safeMode.action.checking-dependencies-for-vulnerabilities": "Das Prüfen von Abhängigkeiten auf Schwachstellen",
   "errors.safeMode.action.composer": "Composer",
+  "errors.safeMode.action.connecting-to-the-project-s-data-sources": "Das Verbinden mit den Datenquellen des Projekts",
   "errors.safeMode.action.debugging-a-program": "Das Debuggen eines Programms",
   "errors.safeMode.action.debugging-tests": "Das Debuggen von Tests",
   "errors.safeMode.action.file-watchers": "Datei-Watcher",
+  "errors.safeMode.action.git": "Git",
   "errors.safeMode.action.listing-the-tool-s-commands": "Das Auflisten der Befehle des Tools",
   "errors.safeMode.action.loading-rake-tasks-rake-tasks": "Das Laden von Rake-Aufgaben (rake --tasks)",
   "errors.safeMode.action.loading-the-cargo-project-cargo-metadata": "Das Laden des Cargo-Projekts (cargo metadata)",
@@ -52,5 +54,6 @@
   "errors.safeMode.action.terminal-commands-from-mcp-clients": "Terminalbefehle von MCP-Clients",
   "errors.safeMode.action.the-debugger": "Der Debugger",
   "errors.safeMode.refused": "{what} ist im abgesicherten Modus nicht verfügbar: Das Projekt ist nicht vertrauenswürdig. Vertrauen Sie dem Projekt („Projekt vertrauen…“ im Banner des abgesicherten Modus), um seinen Code auszuführen.",
+  "errors.settings.safeMode": "Die Projekteinstellung {key} gilt erst, wenn das Projekt vertrauenswürdig ist. Vertrauen Sie dem Projekt („Projekt vertrauen…“ im Banner des abgesicherten Modus), um sie zu ändern.",
   "errors.terminal.running": "{count, plural, one {Im Terminal läuft noch ein Befehl.} other {Im Terminal laufen noch # Befehle.}}"
 }

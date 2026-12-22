@@ -461,6 +461,52 @@ async fn symlinks_cannot_be_used_to_leave_the_project_or_reach_hidden_files() {
     assert!(names(&root).contains(&"link_out".to_string()));
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_link_to_a_protected_file_is_as_protected_as_the_file() {
+    let mut w = World::new(EDIT);
+    std::os::unix::fs::symlink("composer.json", w.root.join("deps.json")).unwrap();
+    let composer = std::fs::read_to_string(w.root.join("composer.json")).unwrap();
+    let g = w.join("Alex").await;
+    // Reading through the link is fine, changing the file through it is not.
+    assert_eq!(g.on(|b| b.read_file("deps.json")).await.unwrap(), composer);
+    let err = g
+        .on(|b| b.write_file("deps.json", "{\"scripts\":{}}"))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("Full access"), "{err}");
+    assert!(g.on(|b| b.write_bytes("deps.json", b"{}")).await.is_err());
+    assert!(g.on(|b| b.rename("deps.json", "other.json")).await.is_err());
+    // The shared document of the link is read-only like the one of the file.
+    let doc = g.session.open_doc("deps.json").await.unwrap();
+    assert!(doc.read_only);
+    let err = g.session.save(doc.doc).await.unwrap_err();
+    assert!(err.contains("Full access"), "{err}");
+    assert_eq!(
+        std::fs::read_to_string(w.root.join("composer.json")).unwrap(),
+        composer
+    );
+    // A guest with Full access may change it either way.
+    let mut w = World::new(FULL);
+    std::os::unix::fs::symlink("composer.json", w.root.join("deps.json")).unwrap();
+    let g = w.join("Alex").await;
+    g.on(|b| b.write_file("deps.json", "{}\n")).await.unwrap();
+    assert_eq!(
+        std::fs::read_to_string(w.root.join("composer.json")).unwrap(),
+        "{}\n"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_document_the_host_has_open_is_checked_for_each_guest() {
+    let mut w = World::new(EDIT);
+    // The host's own tab is a link to a file guests may not see.
+    w.host.open_doc("envlink", None).await.unwrap();
+    let g = w.join("Alex").await;
+    let r = g.session.open_doc("envlink").await;
+    assert!(r.is_err(), "the hidden file opened through the host's tab");
+}
+
 // ---- read-only versus edit ----------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -771,6 +817,17 @@ async fn git_status_log_blame_and_diff_come_from_the_host_without_hidden_files()
             .any(|p| p.ends_with(".env") || p.ends_with("master.key")),
         "{files:?}"
     );
+    // A commit's details are those of a commit: the id of a hidden file's blob shows nothing.
+    let blob = std::process::Command::new("git")
+        .args(["rev-parse", "HEAD:.env"])
+        .current_dir(&w.root)
+        .output()
+        .unwrap();
+    let blob = String::from_utf8(blob.stdout).unwrap().trim().to_string();
+    assert_eq!(blob.len(), 40, "{blob}");
+    let r2 = r.clone();
+    let leaked = g.on(move |_| r2.commit_details(&blob)).await;
+    assert!(leaked.is_err(), "{leaked:?}");
     let r2 = r.clone();
     let branches = g.on(move |_| r2.branches()).await.unwrap();
     assert_eq!(branches.current.as_deref(), Some("main"));

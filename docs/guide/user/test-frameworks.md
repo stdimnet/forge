@@ -61,7 +61,7 @@ Every type has **Configuration file** and **Test runner options**, plus the comm
 **Debug** (`Shift+F9`) runs the tests with Xdebug.
 
 Codeception and Behat write their JUnit reports into a folder that Forge reads and deletes
-when the run ends: the system temp folder when the project and the interpreter are local,
+when the run ends: Forge's cache folder when the project and the interpreter are local,
 otherwise `.forge/test-reports/` inside the project, which a container or remote host reaches
 through the interpreter's path mappings.
 

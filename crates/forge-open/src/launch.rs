@@ -64,7 +64,8 @@ pub fn link_folder(link: &LinkAction) -> Option<PathBuf> {
     let LinkAction::Open(request) = link else {
         return None;
     };
-    let path = PathBuf::from(strip_file_url(request.file.trim()));
+    // The request is validated: its path is the one that was checked, as it stands.
+    let path = PathBuf::from(&request.file);
     if !path.is_absolute() || !path.is_dir() {
         return None;
     }

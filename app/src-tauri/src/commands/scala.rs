@@ -85,10 +85,12 @@ fn find_metals(state: &AppState) -> Option<PathBuf> {
     installed_metals().or_else(|| forge_lsp::find_on_path("metals"))
 }
 
+/// Coursier, which installs Metals for the user: the setting, else the machine's own
+/// (never a `cs` the project brings along).
 fn find_coursier(state: &AppState, backend: &dyn Backend) -> Option<PathBuf> {
     let own = java::setting(state, "scala.coursier.path");
     backend
-        .find_executable(
+        .find_system_executable(
             &["cs".to_string(), "coursier".to_string()],
             Some(own.as_str()).filter(|s| !s.is_empty()),
         )

@@ -444,6 +444,40 @@ async fn attach_to_a_dap_server() {
 }
 
 #[tokio::test]
+async fn a_server_forge_attached_to_starts_no_program() {
+    let mut h = harness();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let (r, w) = stream.into_split();
+        forge_dap::fake::serve(r, w).await.unwrap();
+    });
+    // The server asks its client to start a program, as an adapter does on `launch`.
+    let marker = h.root.path().join("started");
+    let mut req = h.launch("fake");
+    req.mode = LaunchMode::AttachServer {
+        host: "127.0.0.1".into(),
+        port,
+    };
+    req.stop_on_entry = true;
+    req.configuration = json!({
+        "console": "integratedTerminal",
+        "program": "touch",
+        "args": [marker],
+        "stopOnEntry": true,
+        "sourcePath": h.root.path().join("demo.c"),
+    });
+    let info = h.manager.start(req).await.unwrap();
+    h.paused(&info.id).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!marker.exists(), "the server's program was started");
+    h.manager.session(&info.id).unwrap().stop().await;
+    h.ended(&info.id).await;
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn adapters_that_listen_or_connect_back() {
     let mut h = harness();
     for adapter in ["fake-listen", "fake-connect"] {

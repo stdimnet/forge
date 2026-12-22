@@ -33,7 +33,7 @@ The types are in [`sdk/plugin-api/index.d.ts`](../../../../sdk/plugin-api/index.
 | Field | Rules |
 | --- | --- |
 | `manifestVersion` | `1` |
-| `id` | lowercase reverse-DNS (`publisher.name`, letters, digits, `-`), at most 64 characters; `forge.*` is reserved |
+| `id` | lowercase reverse-DNS (`publisher.name`, letters, digits, `-`), at most 64 characters; `forge.*` is reserved, and so is every first part Forge's own settings use (`editor.…`, `php.…`, `vcs.…`): the settings below the id are the plugin's own |
 | `name` | 1 to 64 characters |
 | `version` | SemVer (`1.2.3`, `1.0.0-beta.1`) |
 | `engines.forge` | SemVer range of Forge versions (`>=0.1.0`, `^1.2`); installing on another version is refused. Pre-releases of Forge count as their release (`0.1.1-beta.2` as `0.1.1`) |
@@ -89,7 +89,7 @@ export function activate(context: PluginContext): void | Promise<void>;
 | Call | Does |
 | --- | --- |
 | `register(id, handler)` | implement a contributed command |
-| `execute(id)` | run any action: a PHPStorm action id (`ReformatCode`) or a plugin command |
+| `execute(id)` | run one of the plugin's own commands or an IDE action by its PHPStorm action id. Actions that only show something (`GotoFile`, `ActivateProjectToolWindow`, `ShowSettings`) need no permission; every other one (`ReformatCode`, `Run`) must be listed in [`permissions.commands`](permissions.md#ide-actions) |
 
 ### `forge.statusBar`
 

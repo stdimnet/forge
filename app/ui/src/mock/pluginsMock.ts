@@ -282,6 +282,19 @@ registerMock("plugin_host_read_file", denied("read files"));
 registerMock("plugin_host_write_file", denied("write files"));
 registerMock("plugin_host_fetch", ({ pluginId, request }) => denied(`connect to ${(request as FetchRequest).url}`)({ pluginId }));
 registerMock("plugin_host_run", denied("start programs"));
+// Which IDE actions a plugin may run is decided by the same Rust code as in the desktop app.
+registerMock("plugin_host_check_command", async ({ pluginId, action }) => {
+  await ready;
+  const p = installed.find((x) => x.manifest.id === pluginId);
+  if (!p) throw new Error(`plugin \`${String(pluginId)}\` is not installed`);
+  if (!isEnabled(p.manifest.id)) throw new Error(`plugin \`${p.manifest.id}\` is disabled`);
+  const out = callWasmSync<{ error?: string }>((await forgeWasm()).plugins_check_command, {
+    manifest: JSON.stringify(p.manifest),
+    granted: p.granted,
+    action: String(action),
+  });
+  if (out.error) throw new Error(out.error);
+});
 
 // ---- Settings Sync
 

@@ -278,6 +278,32 @@ impl PluginStore {
     }
 }
 
+/// Why the third-party plugin `id` cannot be loaded next to the plugins in `registry`
+/// (`None`: it can). A plugin reads and writes the settings below its id (`<id>.…`)
+/// without a permission, so the id must not lie in a namespace of Forge's own settings
+/// (as `vcs.git` would: `vcs.git.path` is not the plugin's), and neither contain another
+/// installed plugin's id nor lie inside one.
+pub fn namespace_conflict(registry: &forge_plugin_api::PluginRegistry, id: &str) -> Option<String> {
+    let namespace = id.split('.').next().unwrap_or(id);
+    let others = || registry.list().iter().filter(|p| p.manifest.id != id);
+    let builtin = others()
+        .filter(|p| p.manifest.pack != THIRD_PARTY_PACK)
+        .flat_map(|p| p.contributions.settings.iter())
+        .any(|s| s.key.split('.').next() == Some(namespace));
+    if builtin {
+        return Some(format!(
+            "`{namespace}` is a namespace of Forge's own settings; a plugin id cannot start with it"
+        ));
+    }
+    let inside = |outer: &str, inner: &str| {
+        inner.starts_with(outer) && inner.as_bytes().get(outer.len()) == Some(&b'.')
+    };
+    others()
+        .map(|p| p.manifest.id.as_str())
+        .find(|other| inside(id, other) || inside(other, id))
+        .map(|other| format!("the settings of `{id}` and of the plugin `{other}` would overlap"))
+}
+
 /// The registry entry of an installed plugin: its declarative contributions, so Settings |
 /// Plugins lists it and its settings have a schema.
 pub fn descriptor(p: &InstalledPlugin) -> PluginDescriptor {
@@ -369,6 +395,42 @@ mod tests {
         assert!(store.list().unwrap().is_empty());
         assert!(!store.data_dir("example.word-count").exists());
         assert!(store.uninstall("example.word-count").is_err());
+    }
+
+    #[test]
+    fn a_plugin_id_owns_no_settings_of_others() {
+        use forge_plugin_api::{PluginDescriptor, PluginRegistry};
+        let plugin = |id: &str, pack: &str, setting: &str| {
+            let mut toml =
+                format!("id = \"{id}\"\nname = \"x\"\nversion = \"1.0.0\"\npack = \"{pack}\"\n");
+            if !setting.is_empty() {
+                toml.push_str(&format!(
+                    "\n[[contributions.settings]]\nkey = \"{setting}\"\ntitle = \"t\"\n\
+                     type = \"string\"\ndefault = \"\"\ngroup = \"g\"\n"
+                ));
+            }
+            PluginDescriptor::from_toml(&toml).unwrap()
+        };
+        let mut registry = PluginRegistry::new();
+        registry
+            .register_descriptor(plugin("git", "core", "vcs.git.path"))
+            .unwrap();
+        registry
+            .register_descriptor(plugin("acme.tools", THIRD_PARTY_PACK, "acme.tools.level"))
+            .unwrap();
+        // `vcs.git.path` would be the plugin's own setting.
+        assert!(namespace_conflict(&registry, "vcs.git").is_some());
+        assert!(namespace_conflict(&registry, "vcs.other").is_some());
+        // Another plugin's settings, in either direction.
+        assert!(namespace_conflict(&registry, "acme.tools.extra").is_some());
+        registry
+            .register_descriptor(plugin("zeta.one.two", THIRD_PARTY_PACK, ""))
+            .unwrap();
+        assert!(namespace_conflict(&registry, "zeta.one").is_some());
+        // The same publisher, an update of the plugin itself, an unrelated id.
+        assert_eq!(namespace_conflict(&registry, "acme.other"), None);
+        assert_eq!(namespace_conflict(&registry, "acme.tools"), None);
+        assert_eq!(namespace_conflict(&registry, "example.word-count"), None);
     }
 
     #[test]

@@ -225,7 +225,7 @@ Python tests run in the shared [test runner](testing.md): gutter icons, the test
 
 All of them run through the configuration's or the project's interpreter, including Docker,
 Docker Compose, SSH and WSL interpreters, and on a configuration's [run target](run-targets.md).
-Report files go to the system temp folder, or to `.forge/test-reports/<run>` in the project
+Report files go to Forge's cache folder, or to `.forge/test-reports/<run>` in the project
 when the interpreter or target is remote, and are read and removed when the run ends.
 
 ## Debugging with debugpy
@@ -242,10 +242,11 @@ uncaught) and the **Console** tab, which evaluates expressions in the selected f
   environment's package manager (`pip install debugpy`, `uv pip install debugpy`, …); **Install
   debugpy without asking** turns the question off.
 - The run starts in the Run tool window as `python [options] -m debugpy --listen
-  127.0.0.1:<port> --wait-for-client …` and Forge attaches to it. Docker, SSH and WSL
-  interpreters and run targets listen on every interface; the port is published or forwarded
-  and the project's path mappings become debugpy's `pathMappings`, so breakpoints work in
-  containers and on remote hosts.
+  127.0.0.1:<port> --wait-for-client …` and Forge attaches to it. In a container or
+  WSL debugpy listens on every interface of it and the port is published on this machine
+  only (`-p 127.0.0.1:<port>:<port>`); over SSH it listens on the host's `127.0.0.1` and
+  the port is forwarded. The project's path mappings become debugpy's `pathMappings`, so
+  breakpoints work in containers and on remote hosts.
 - **Attach to Process** (`Ctrl+Alt+F5`) attaches debugpy to a running local Python process,
   with the adapter (`python -m debugpy.adapter`) started in the project's interpreter.
   **Attach to DAP Server** connects to a program started with

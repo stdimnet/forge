@@ -349,7 +349,7 @@ pub fn go_tool_install_command(tool: GoTool, state: State<'_, AppState>) -> Resu
         ))
     })?;
     let mut cmd = CommandLine::new(c.program).args(c.args);
-    cmd.cwd = std::env::temp_dir();
+    cmd.cwd = state.neutral_dir();
     cmd.env = go.environment();
     cmd.env.extend(c.env);
     Ok(cmd)

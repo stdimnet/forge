@@ -17,6 +17,10 @@ use super::calls::{GitAction, GitQuery};
 /// `git show -s --format=...` of [`forge_vcs::Repo::commit_details`].
 pub use forge_vcs::COMMIT_META_FORMAT;
 
+/// What the host appends to the revision of a commit's details, so the name of a blob (a
+/// file of any commit, hidden ones too) is not a revision it shows.
+const PEEL_COMMIT: &str = "^{commit}";
+
 /// A guest's git command as typed values.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GitCall {
@@ -48,7 +52,7 @@ pub fn parse(req: &GitRequest) -> Result<GitCall, String> {
         ["rev-parse", "HEAD"] => Query(Q::Head),
         ["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"] => Query(Q::Status),
         ["show", "-s", fmt, rev] if *fmt == COMMIT_META_FORMAT => Query(Q::CommitMeta {
-            rev: rev.to_string(),
+            rev: rev.strip_suffix(PEEL_COMMIT).unwrap_or(rev).to_string(),
         }),
         ["show", spec] => {
             let (rev, path) = spec.split_once(':').ok_or_else(|| unavailable(owned))?;
@@ -289,12 +293,13 @@ impl GitQuery {
                 "--untracked-files=all",
             ]),
             GitQuery::Show { rev, path } => vec!["show".into(), format!("{rev}:{path}")],
+            // Peeled to a commit: `git show` of a blob prints the file, whatever it is.
             GitQuery::CommitMeta { rev } => {
                 vec![
                     "show".into(),
                     "-s".into(),
                     COMMIT_META_FORMAT.into(),
-                    rev.clone(),
+                    format!("{rev}{PEEL_COMMIT}"),
                 ]
             }
             GitQuery::CommitFiles { parent, sha } => match parent {
@@ -923,6 +928,17 @@ mod tests {
             panic!("an action")
         };
         assert_eq!(a.to_args(), vec!["fetch", "origin", "refs/heads/x"]);
+        // A commit's details are asked of a commit, whatever the revision names.
+        let meta = GitQuery::CommitMeta {
+            rev: "abc123".into(),
+        };
+        assert_eq!(meta.to_args().last().unwrap(), "abc123^{commit}");
+        let GitCall::Query(back) =
+            parse(&req(&["show", "-s", COMMIT_META_FORMAT, "abc123^{commit}"])).unwrap()
+        else {
+            panic!("a query")
+        };
+        assert_eq!(back, meta);
     }
 
     fn allowed(p: &str) -> bool {

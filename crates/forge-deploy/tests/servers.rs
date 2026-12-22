@@ -242,6 +242,38 @@ fn exercise(remote: &mut dyn ServerFs, remote_dir: &Path) {
     assert!(summary.results.is_empty());
 
     remote_host_operations(remote, remote_dir, &server);
+    names_with_separators_are_not_listed(remote, remote_dir);
+}
+
+/// A server chooses its file names. One with a `\` in it would be a path here (`\` is a
+/// separator in Forge's paths): `.git\config` past the excluded `.git`.
+fn names_with_separators_are_not_listed(remote: &mut dyn ServerFs, remote_dir: &Path) {
+    // Windows cannot create such a file for the fake servers to list.
+    if cfg!(windows) {
+        return;
+    }
+    std::fs::write(remote_dir.join(".git\\config"), "[core]").unwrap();
+    std::fs::write(remote_dir.join("..\\up.txt"), "up").unwrap();
+    remote.mkdir_all("names").unwrap();
+    remote.write("names/plain.txt", b"ok").unwrap();
+    std::fs::write(remote_dir.join("names/.git\\config"), "[core]").unwrap();
+    std::fs::write(remote_dir.join("names/..\\up.txt"), "up").unwrap();
+    let listed: Vec<String> = remote
+        .list("names")
+        .unwrap()
+        .into_iter()
+        .map(|e| e.path)
+        .collect();
+    assert_eq!(listed, ["names/plain.txt"]);
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = LocalFolder::new(dir.path());
+    let summary = Deployer::new(&mut project, remote, &server(), &DeployOptions::default())
+        .transfer(Direction::Download, &paths(&["names"]), false);
+    assert_eq!(summary.failed, 0, "{:?}", summary.results);
+    assert!(dir.path().join("names/plain.txt").is_file());
+    assert!(!dir.path().join("names/.git").exists());
+    assert!(!dir.path().join("up.txt").exists());
 }
 
 /// The Remote Host tool window's tree and context menu on `remote`.
