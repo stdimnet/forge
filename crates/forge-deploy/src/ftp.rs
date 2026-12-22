@@ -14,7 +14,7 @@ use suppaftp::{Mode, RustlsConnector, RustlsFtpStream, Status};
 
 use crate::compare::Entry;
 use crate::fs::ServerFs;
-use crate::mapping::{join, name, normalize, parent};
+use crate::mapping::{is_plain_name, join, name, normalize, parent};
 use crate::{DeployError, Result};
 
 /// How to reach an FTP server.
@@ -211,7 +211,7 @@ impl FtpFs {
                             !l.contains("type=cdir;") && !l.contains("type=pdir;")
                         })
                         .filter_map(|l| ListParser::parse_mlsd(l).ok())
-                        .filter(|f| !matches!(f.name(), "." | "..") && !f.name().contains('/'))
+                        .filter(|f| is_plain_name(f.name()))
                         .map(|f| to_entry(dir, &f))
                         .collect());
                 }
@@ -235,7 +235,7 @@ impl FtpFs {
                     .or_else(|_| ListParser::parse_dos(l))
                     .ok()
             })
-            .filter(|f| !matches!(f.name(), "." | ".."))
+            .filter(|f| is_plain_name(f.name()))
             .map(|f| to_entry(dir, &f))
             .collect())
     }

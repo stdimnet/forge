@@ -12,7 +12,7 @@ use crate::browse::{self, RemoteNode};
 use crate::config::DeployServer;
 use crate::connect::Opened;
 use crate::fs::ServerFs;
-use crate::mapping::normalize;
+use crate::mapping::{is_plain_name, normalize};
 use crate::{DeployError, Result};
 
 struct Open {
@@ -206,7 +206,8 @@ pub fn temp_path(cache: &Path, server_id: &str, path: &str) -> PathBuf {
     } else {
         safe
     });
-    for part in normalize(path).split('/').filter(|p| *p != "..") {
+    // `push` with a drive (`C:` on Windows) would start the path anew.
+    for part in normalize(path).split('/').filter(|p| is_plain_name(p)) {
         out.push(part);
     }
     out

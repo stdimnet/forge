@@ -17,6 +17,15 @@ pub fn normalize(path: &str) -> String {
         .join("/")
 }
 
+/// A name a listing may hand out: one path segment. A server names its files itself, and
+/// a name with a separator in it (`.git\config`, on Windows also `C:\php`) would become
+/// a path of its own choice here, past the excluded folders and the project's root.
+pub fn is_plain_name(name: &str) -> bool {
+    !matches!(name, "" | "." | "..")
+        && !name.contains(['/', '\\', '\0'])
+        && !(cfg!(windows) && name.contains(':'))
+}
+
 /// Join two normalized paths.
 pub fn join(a: &str, b: &str) -> String {
     match (a.is_empty(), b.is_empty()) {
@@ -257,6 +266,27 @@ mod tests {
             ],
             ..DeployServer::default()
         }
+    }
+
+    #[test]
+    fn a_listed_name_is_one_path_segment() {
+        for name in ["index.php", ".htaccess", "a b", "übung.txt"] {
+            assert!(is_plain_name(name), "{name}");
+        }
+        for name in [
+            "",
+            ".",
+            "..",
+            "a/b",
+            ".git\\config",
+            "..\\x",
+            "C:\\php",
+            "a\0b",
+        ] {
+            assert!(!is_plain_name(name), "{name}");
+        }
+        // A colon is a drive or a stream on Windows only.
+        assert_eq!(is_plain_name("2024-01-01T10:00.log"), !cfg!(windows));
     }
 
     #[test]

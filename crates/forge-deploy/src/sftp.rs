@@ -12,7 +12,7 @@ use tokio::io::AsyncWriteExt;
 
 use crate::compare::Entry;
 use crate::fs::ServerFs;
-use crate::mapping::{join, normalize};
+use crate::mapping::{is_plain_name, join, normalize};
 use crate::{DeployError, Result};
 
 pub struct SftpFs {
@@ -132,7 +132,7 @@ impl ServerFs for SftpFs {
             .block_on(self.sftp.read_dir(full.clone()))
             .map_err(|e| sftp_err(format!("Cannot list {full}"), e))?;
         let mut out: Vec<Entry> = read
-            .filter(|e| !matches!(e.file_name().as_str(), "." | ".."))
+            .filter(|e| is_plain_name(&e.file_name()))
             .map(|e| to_entry(join(&dir, &e.file_name()), &e.metadata()))
             .collect();
         out.sort_by(|a, b| a.path.cmp(&b.path));
