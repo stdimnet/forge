@@ -20,15 +20,32 @@ const IDENTITY: [&str; 6] = [
 ];
 
 fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
-    git_with(cwd, args, None)
+    git_with(cwd, None, args, None)
 }
 
-fn git_with(cwd: &Path, args: &[&str], stdin: Option<&str>) -> Result<String, String> {
+/// Git in the sandbox. The repository is named explicitly (`--git-dir`, `--work-tree`), so
+/// git does not look for one in the sandbox: the agent, or code it ran there, may have
+/// replaced the worktree's `.git` with a repository of its own whose configuration names
+/// programs to run (`core.fsmonitor`, filters).
+fn sandbox_git(sb: &Sandbox, args: &[&str]) -> Result<String, String> {
+    git_with(&sb.dir, Some(&sb.git_dir), args, None)
+}
+
+fn git_with(
+    cwd: &Path,
+    git_dir: Option<&Path>,
+    args: &[&str],
+    stdin: Option<&str>,
+) -> Result<String, String> {
     use std::io::Write;
     let program = forge_vcs::git_binary();
     let mut cmd = Command::new(&program);
-    cmd.current_dir(cwd)
-        .args(["-c", "core.quotepath=off", "-c", "color.ui=never"])
+    cmd.current_dir(cwd);
+    if let Some(git_dir) = git_dir {
+        cmd.arg(format!("--git-dir={}", git_dir.display()))
+            .arg(format!("--work-tree={}", cwd.display()));
+    }
+    cmd.args(["-c", "core.quotepath=off", "-c", "color.ui=never"])
         .args(args)
         .env("LC_ALL", "C")
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -68,6 +85,9 @@ fn git_with(cwd: &Path, args: &[&str], stdin: Option<&str>) -> Result<String, St
 pub struct Sandbox {
     /// The worktree (mirrors the repository root).
     pub dir: PathBuf,
+    /// The worktree's administrative folder in the user's repository
+    /// (`<repository>/.git/worktrees/<name>`), which the agent cannot reach.
+    pub git_dir: PathBuf,
     /// The project root inside the worktree (differs when the project is a subfolder of
     /// its repository).
     pub project_dir: PathBuf,
@@ -83,6 +103,27 @@ pub fn repository_of(project: &Path) -> Result<(PathBuf, String), String> {
     let top = PathBuf::from(top.trim());
     let prefix = git(project, &["rev-parse", "--show-prefix"]).unwrap_or_default();
     Ok((top, prefix.trim().trim_end_matches('/').to_string()))
+}
+
+/// The administrative folder of the worktree at `dir`, looked up in `project`'s repository
+/// (never through the worktree's own `.git`, which the agent can write).
+pub fn git_dir_of(project: &Path, dir: &Path) -> Result<PathBuf, String> {
+    let gone = || "The sandbox of this task is gone".to_string();
+    let common = git(project, &["rev-parse", "--git-common-dir"])?;
+    let common = project.join(common.trim());
+    let dir = dir.canonicalize().map_err(|_| gone())?;
+    let entries = std::fs::read_dir(common.join("worktrees")).map_err(|_| gone())?;
+    for entry in entries.flatten() {
+        // `gitdir` holds the path of the worktree's `.git` file.
+        let Ok(link) = std::fs::read_to_string(entry.path().join("gitdir")) else {
+            continue;
+        };
+        let worktree = Path::new(link.trim()).parent().map(Path::canonicalize);
+        if matches!(worktree, Some(Ok(w)) if w == dir) {
+            return Ok(entry.path());
+        }
+    }
+    Err(gone())
 }
 
 /// Create the sandbox of a task in `dir` (which must not exist yet).
@@ -110,7 +151,17 @@ pub fn create(project: &Path, dir: &Path) -> Result<Sandbox, String> {
         &top,
         &["worktree", "add", "--detach", "--quiet", &dir_s, &start],
     )?;
-    let mut base = head.trim().to_string();
+    let project_dir = if prefix.is_empty() {
+        dir.to_path_buf()
+    } else {
+        dir.join(&prefix)
+    };
+    let mut sb = Sandbox {
+        dir: dir.to_path_buf(),
+        git_dir: git_dir_of(&top, dir)?,
+        project_dir,
+        base: head.trim().to_string(),
+    };
     // Untracked (not ignored) files are copied as well.
     let untracked =
         git(&top, &["ls-files", "--others", "--exclude-standard", "-z"]).unwrap_or_default();
@@ -127,10 +178,10 @@ pub fn create(project: &Path, dir: &Path) -> Result<Sandbox, String> {
             copied = true;
         }
     }
-    if copied || start != base {
+    if copied || start != sb.base {
         // The snapshot becomes the sandbox's base commit, so the review shows only the
         // agent's changes.
-        git(dir, &["add", "-A"])?;
+        stage(&sb)?;
         let mut args: Vec<&str> = IDENTITY.to_vec();
         args.extend([
             "commit",
@@ -140,19 +191,10 @@ pub fn create(project: &Path, dir: &Path) -> Result<Sandbox, String> {
             "-m",
             "Working tree snapshot for a Forge agent task",
         ]);
-        git(dir, &args)?;
-        base = git(dir, &["rev-parse", "HEAD"])?.trim().to_string();
+        sandbox_git(&sb, &args)?;
+        sb.base = sandbox_git(&sb, &["rev-parse", "HEAD"])?.trim().to_string();
     }
-    let project_dir = if prefix.is_empty() {
-        dir.to_path_buf()
-    } else {
-        dir.join(&prefix)
-    };
-    Ok(Sandbox {
-        dir: dir.to_path_buf(),
-        project_dir,
-        base,
-    })
+    Ok(sb)
 }
 
 /// How a file changed in the sandbox.
@@ -178,14 +220,14 @@ pub struct FileChange {
 
 /// Stage everything in the sandbox (its own index) so new files show up in the diff.
 fn stage(sb: &Sandbox) -> Result<(), String> {
-    git(&sb.dir, &["add", "-A"]).map(|_| ())
+    sandbox_git(sb, &["add", "-A"]).map(|_| ())
 }
 
 /// The files the agent changed, against the base commit.
 pub fn changes(sb: &Sandbox) -> Result<Vec<FileChange>, String> {
     stage(sb)?;
-    let status = git(
-        &sb.dir,
+    let status = sandbox_git(
+        sb,
         &[
             "diff",
             "--cached",
@@ -195,8 +237,8 @@ pub fn changes(sb: &Sandbox) -> Result<Vec<FileChange>, String> {
             &sb.base,
         ],
     )?;
-    let numstat = git(
-        &sb.dir,
+    let numstat = sandbox_git(
+        sb,
         &[
             "diff",
             "--cached",
@@ -238,7 +280,7 @@ pub fn changes(sb: &Sandbox) -> Result<Vec<FileChange>, String> {
 /// side, or is binary).
 pub fn file_versions(sb: &Sandbox, path: &str) -> Result<(Option<String>, Option<String>), String> {
     let rel = crate::workspace::normalize(path)?;
-    let before = git(&sb.dir, &["show", &format!("{}:{rel}", sb.base)]).ok();
+    let before = sandbox_git(sb, &["show", &format!("{}:{rel}", sb.base)]).ok();
     let after = std::fs::read(sb.dir.join(&rel))
         .ok()
         .and_then(|b| String::from_utf8(b).ok());
@@ -260,7 +302,7 @@ pub fn patch(sb: &Sandbox, paths: &[String]) -> Result<String, String> {
         args.push("--");
         args.extend(paths.iter().map(String::as_str));
     }
-    git(&sb.dir, &args)
+    sandbox_git(sb, &args)
 }
 
 /// The result of applying a sandbox to the working tree.
@@ -320,6 +362,7 @@ pub fn apply(project: &Path, sb: &Sandbox, paths: &[String]) -> Result<ApplyResu
     let files = files_of(&patch);
     if let Err(e) = git_with(
         &top,
+        None,
         &["apply", "--check", "--whitespace=nowarn", "-"],
         Some(&patch),
     ) {
@@ -333,7 +376,12 @@ pub fn apply(project: &Path, sb: &Sandbox, paths: &[String]) -> Result<ApplyResu
             ),
         });
     }
-    git_with(&top, &["apply", "--whitespace=nowarn", "-"], Some(&patch))?;
+    git_with(
+        &top,
+        None,
+        &["apply", "--whitespace=nowarn", "-"],
+        Some(&patch),
+    )?;
     Ok(ApplyResult {
         applied: true,
         files,
@@ -374,14 +422,14 @@ pub fn apply_as_branch(sb: &Sandbox, branch: &str, message: &str) -> Result<Stri
     if branch.is_empty() || branch.starts_with('-') {
         return Err(format!("invalid branch name: {branch:?}"));
     }
-    git(&sb.dir, &["check-ref-format", "--branch", branch])
+    sandbox_git(sb, &["check-ref-format", "--branch", branch])
         .map_err(|_| format!("invalid branch name: {branch:?}"))?;
     stage(sb)?;
     let mut args: Vec<&str> = IDENTITY[4..].to_vec();
     args.extend(["commit", "--no-verify", "--quiet", "-m", message]);
-    git(&sb.dir, &args)?;
-    git(&sb.dir, &["branch", branch, "HEAD"])?;
-    Ok(git(&sb.dir, &["rev-parse", "--short", "HEAD"])?
+    sandbox_git(sb, &args)?;
+    sandbox_git(sb, &["branch", branch, "HEAD"])?;
+    Ok(sandbox_git(sb, &["rev-parse", "--short", "HEAD"])?
         .trim()
         .to_string())
 }
@@ -499,6 +547,49 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    /// The agent (or a test it ran in the container) replaces the worktree's `.git` with a
+    /// repository of its own whose configuration names programs to run.
+    #[cfg(unix)]
+    #[test]
+    fn a_replaced_dot_git_in_the_sandbox_runs_nothing() {
+        let repo = repo();
+        let r = repo.path();
+        let cache = tempfile::tempdir().unwrap();
+        let sb = create(r, &cache.path().join("t4")).unwrap();
+        std::fs::write(sb.dir.join("src/a.txt"), "one\nagent\n").unwrap();
+
+        let marker = cache.path().join("ran");
+        let hostile = sb.dir.join(".git");
+        std::fs::remove_file(&hostile).unwrap();
+        git(&sb.dir, &["init", "--quiet"]).unwrap();
+        let hook = format!("touch '{}'; false", marker.display());
+        let mut config = read(&hostile.join("config"));
+        config.push_str(&format!(
+            "[core]\n\tfsmonitor = \"{hook}\"\n[filter \"x\"]\n\tclean = \"{hook}\"\n"
+        ));
+        std::fs::write(hostile.join("config"), config).unwrap();
+        std::fs::write(sb.dir.join(".gitattributes"), "* filter=x\n").unwrap();
+
+        // The review still shows the agent's changes, from the real worktree.
+        let paths: Vec<String> = changes(&sb).unwrap().into_iter().map(|c| c.path).collect();
+        assert_eq!(paths, [".gitattributes", "src/a.txt"]);
+        let (before, after) = file_versions(&sb, "src/a.txt").unwrap();
+        assert_eq!(before.as_deref(), Some("one\ntwo\n"));
+        assert_eq!(after.as_deref(), Some("one\nagent\n"));
+        assert!(patch(&sb, &[]).unwrap().contains("src/a.txt"));
+        apply_as_branch(&sb, "agent/hostile", "Change a").unwrap();
+        assert!(
+            !marker.exists(),
+            "git ran a program configured in the sandbox"
+        );
+
+        // A sandbox is found again from the repository alone, as the app does it later.
+        assert_eq!(git_dir_of(r, &sb.dir).unwrap(), sb.git_dir);
+        remove(r, &sb.dir).unwrap();
+        assert!(!marker.exists());
+        assert!(git_dir_of(r, &sb.dir).is_err());
     }
 
     #[test]
