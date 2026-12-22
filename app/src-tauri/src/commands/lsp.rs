@@ -171,7 +171,8 @@ fn current_or_create<T>(
 /// Refuses, in Safe Mode, language servers that would run project code: binaries inside
 /// the project (`node_modules/.bin`, `vendor/bin`) and servers that execute project files
 /// (`forge_trust::SERVERS_RUNNING_PROJECT_CODE`). Other servers start as usual, clangd
-/// without the compilers it would query (`forge_trust::safe_server_args`).
+/// without the compilers it would query (`forge_trust::safe_server_args`), and none of
+/// them finds its tools in the project's folder on Windows (`forge_trust::SAFE_SERVER_ENV`).
 struct SafeModeLauncher {
     inner: Arc<dyn forge_lsp::ServerLauncher>,
     safe_mode: forge_trust::SafeMode,
@@ -210,15 +211,15 @@ impl forge_lsp::ServerLauncher for SafeModeLauncher {
             });
         }
         if self.safe_mode.is_on() {
+            let mut held = config.clone();
             if let Some(args) =
                 forge_trust::safe_server_args(&config.id, &config.command, &config.args)
             {
-                let held = LspServerConfig {
-                    args,
-                    ..config.clone()
-                };
-                return Box::pin(async move { self.inner.launch(&held, root).await });
+                held.args = args;
             }
+            let (name, value) = forge_trust::SAFE_SERVER_ENV;
+            held.env.insert(name.into(), value.into());
+            return Box::pin(async move { self.inner.launch(&held, root).await });
         }
         self.inner.launch(config, root)
     }
@@ -703,6 +704,77 @@ pub fn lsp_register_server(config: LspServerConfig, lsp: State<'_, LspState>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Remembers what it was asked to start, and starts nothing.
+    #[derive(Default)]
+    struct Seen(Mutex<Vec<LspServerConfig>>);
+
+    impl forge_lsp::ServerLauncher for Seen {
+        fn launch<'a>(
+            &'a self,
+            config: &'a LspServerConfig,
+            _root: &'a Path,
+        ) -> futures_util::future::BoxFuture<'a, Result<forge_lsp::ServerIo>> {
+            self.0.lock().unwrap().push(config.clone());
+            Box::pin(async { Err(ForgeError::Other("not started".into())) })
+        }
+    }
+
+    #[test]
+    fn safe_mode_holds_servers_back_or_starts_them_restricted() {
+        let seen = Arc::new(Seen::default());
+        let safe_mode = forge_trust::SafeMode::default();
+        let launcher = SafeModeLauncher {
+            inner: seen.clone(),
+            safe_mode: safe_mode.clone(),
+            local: false,
+        };
+        let server = |id: &str, args: &[&str]| LspServerConfig {
+            id: id.into(),
+            command: format!("/usr/bin/{id}"),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            ..LspServerConfig::default()
+        };
+        let clangd = server("clangd", &["--query-driver=/usr/bin/gcc", "--clang-tidy"]);
+        let root = Path::new("/home/me/app");
+        let start = |config: &LspServerConfig| {
+            let before = seen.0.lock().unwrap().len();
+            let launch = forge_lsp::ServerLauncher::launch(&launcher, config, root);
+            let error = tauri::async_runtime::block_on(launch)
+                .err()
+                .map(|e| e.to_string())
+                .unwrap_or_default();
+            let started = seen.0.lock().unwrap().get(before).cloned();
+            (started, error)
+        };
+
+        // A trusted project: as configured.
+        assert_eq!(start(&clangd).0, Some(clangd.clone()));
+
+        safe_mode.set(true);
+        let (started, _) = start(&clangd);
+        let started = started.expect("clangd starts in Safe Mode");
+        assert_eq!(started.args, ["--clang-tidy"]);
+        let (name, value) = forge_trust::SAFE_SERVER_ENV;
+        assert_eq!(started.env.get(name).map(String::as_str), Some(value));
+        // Servers that run project code, and binaries of the project, do not start.
+        for id in [
+            "lua-language-server",
+            "deno",
+            "basedpyright",
+            "rust-analyzer",
+        ] {
+            let (started, error) = start(&server(id, &[]));
+            assert_eq!(started, None, "{id}");
+            assert!(error.contains("Safe Mode"), "{error}");
+        }
+        let local = LspServerConfig {
+            command: "/home/me/app/node_modules/.bin/pyright-langserver".into(),
+            ..server("pyright", &["--stdio"])
+        };
+        assert_eq!(start(&local).0, None);
+        assert!(start(&server("pyright", &["--stdio"])).0.is_some());
+    }
 
     #[test]
     fn the_manager_is_created_without_holding_the_lock() {

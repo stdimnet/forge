@@ -476,6 +476,13 @@ pub fn server_runs_project_code(id: &str) -> bool {
     SERVERS_RUNNING_PROJECT_CODE.contains(&id)
 }
 
+/// What a language server's environment gets in Safe Mode. A server starts in the
+/// project's folder, and on Windows a program named without a folder is looked for there
+/// first: by `cmd.exe` (the `.cmd` launchers of npm packages run `node` this way) and by
+/// Node.js when a server starts its tools (`shellcheck`, `python`). The variable is
+/// Windows' own switch for leaving the current folder out; it means nothing elsewhere.
+pub const SAFE_SERVER_ENV: (&str, &str) = ("NoDefaultCurrentDirectoryInExePath", "1");
+
 /// The arguments the language server `command` starts with in Safe Mode, when they are
 /// not `args`. clangd runs the compilers its `--query-driver` names to ask them for their
 /// include paths, with the `-specs=` file a project's `.clangd` adds to the command line,
