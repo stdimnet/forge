@@ -236,7 +236,7 @@ impl Router {
                     Ok(r) => r,
                     Err(r) => return r,
                 };
-                match request.validate() {
+                match request.validate_untrusted() {
                     Ok(r) => outcome_response(self.host.open(r, &client)),
                     Err(e) => Response::error(400, &e.to_string()),
                 }

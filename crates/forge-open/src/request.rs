@@ -27,6 +27,8 @@ pub enum RequestError {
     NotALink(String),
     #[error("unknown link action: {0}")]
     UnknownAction(String),
+    #[error("links do not open network paths")]
+    NetworkPath,
 }
 
 /// "Open this file (at this position)".
@@ -115,7 +117,43 @@ pub fn strip_file_url(file: &str) -> String {
     }
 }
 
+/// Whether Windows reaches over the network for `path`: a UNC path (`\\server\share`,
+/// `//server/share`, `\\?\UNC\…`) other than WSL's own (`\\wsl.localhost\…`, `\\wsl$\…`),
+/// or a device path (`\\.\…`). Looking at such a path, even to see whether it exists, signs
+/// in to the server with the user's Windows account.
+pub fn is_network_path(path: &str) -> bool {
+    let path = path.trim().replace('/', "\\").to_ascii_lowercase();
+    let Some(rest) = path.strip_prefix("\\\\") else {
+        return false;
+    };
+    let wsl = |rest: &str| {
+        let server = rest.split('\\').next().unwrap_or(rest);
+        server == "wsl.localhost" || server == "wsl$"
+    };
+    if let Some(verbatim) = rest.strip_prefix("?\\") {
+        return match verbatim.strip_prefix("unc\\") {
+            Some(server) => !wsl(server),
+            // `\\?\C:\…` is a local drive.
+            None => !matches!(verbatim.as_bytes(), [d, b':', ..] if d.is_ascii_alphabetic()),
+        };
+    }
+    !wsl(rest)
+}
+
 impl OpenRequest {
+    /// [`Self::validate`] for a request someone else wrote (a `forge://` link on a web
+    /// page, the browser extension): on Windows it names no network path, which Forge
+    /// would look at before the user sees anything of the request.
+    pub fn validate_untrusted(self) -> Result<Self, RequestError> {
+        let request = self.validate()?;
+        let network = is_network_path(&request.file)
+            || request.project.as_deref().is_some_and(is_network_path);
+        if cfg!(windows) && network {
+            return Err(RequestError::NetworkPath);
+        }
+        Ok(request)
+    }
+
     pub fn new(file: impl Into<String>) -> Self {
         Self {
             file: file.into(),
@@ -230,7 +268,7 @@ pub fn parse_forge_url(link: &str) -> Result<LinkAction, RequestError> {
                 project,
                 symbol,
             }
-            .validate()?,
+            .validate_untrusted()?,
         )),
         "open-symbol" => Ok(LinkAction::OpenSymbol(
             SymbolRequest {
@@ -267,6 +305,38 @@ pub fn split_position_suffix(arg: &str) -> (&str, Option<u32>, Option<u32>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn network_paths_are_told_from_local_ones() {
+        for path in [
+            r"\\collector.example\share\a.php",
+            "//collector.example/share/a.php",
+            r"\\?\UNC\collector.example\share\a.php",
+            r"\\.\pipe\x",
+            r"\\10.0.0.9\c$",
+            r"\\wsl.localhost.collector.example\x",
+        ] {
+            assert!(is_network_path(path), "{path}");
+        }
+        for path in [
+            r"C:\Users\me\app\a.php",
+            "C:/Users/me/app/a.php",
+            r"\\?\C:\Users\me\a.php",
+            r"\\wsl.localhost\Ubuntu\home\me\a.php",
+            r"\\wsl$\Ubuntu\home\me\a.php",
+            "//wsl.localhost/Ubuntu/home/me/a.php",
+            "/home/me/app/a.php",
+            "src/a.php",
+        ] {
+            assert!(!is_network_path(path), "{path}");
+        }
+        let link = parse_forge_url("forge://open?file=%5C%5Ccollector.example%5Cshare%5Ca.php");
+        if cfg!(windows) {
+            assert_eq!(link, Err(RequestError::NetworkPath));
+        } else {
+            assert!(link.is_ok());
+        }
+    }
 
     #[test]
     fn validates_and_normalizes() {
