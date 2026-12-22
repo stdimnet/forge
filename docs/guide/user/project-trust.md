@@ -73,7 +73,12 @@ blocked even if a plugin or the UI tries to start them:
 | Docker Compose up and Dockerfile ▶ in the gutter, Compose **Up** in Services | refused |
 | PHP interpreters: version and `phpinfo()` of an interpreter inside the project or a Docker Compose service | refused |
 | Language servers installed in the project (`node_modules/.bin`, `vendor/bin`, …) | not started |
-| ESLint, Tailwind CSS, rust-analyzer, Ruby LSP, Java, Kotlin, Scala (Metals) and C# language servers | not started (they load the project's config files or build scripts) |
+| ESLint, Tailwind CSS, TypeScript (typescript-language-server, vtsls), Vue, Astro, Svelte, Twig (Twiggy), Zig (ZLS), rust-analyzer, Ruby LSP, Java, Kotlin, Scala (Metals) and C# language servers | not started (they load the project's config files, build scripts or the TypeScript in its `node_modules`) |
+| Git: status, history, branches, commits, the changed-file colors in the Project view | not run in the project's folder: Git starts the programs a repository's `.git/config` names (`core.fsmonitor`, filters, hooks). The Git tool windows are empty until you trust the project |
+| The project's settings (`.forge/settings.toml`) | only switches, numbers and choices from a fixed list apply (tab size, code style options); programs, paths, command lines, lists and environment variables come from your own settings, and such a project setting cannot be changed until the project is trusted |
+| Data sources stored in the project (`.forge/dataSources.toml`) | do not connect (a data source runs its start-up SQL on connecting and gets the stored password); your global data sources connect as usual |
+| Rust toolchain status, rustfmt | read for your default toolchain: the project's `rust-toolchain.toml` is not followed |
+| Python probes (debugpy, ipykernel, interpreter details) | run outside the project's folder, so no module of the project is imported; an interpreter inside the project (`.venv`) is not run |
 | Gradle / Maven sync, Reload sbt Project | refused (the build definition is project code) |
 | Groovy scripts, sbt tasks, Android App runs (build, `adb install`, launch) | not started (they are run configurations) |
 | Actions on Save: Biome, ESLint, Stylelint, Prettier, Rector, PHP CS Fixer, phpcbf, Laravel Pint | not run |
@@ -90,8 +95,8 @@ blocked even if a plugin or the UI tries to start them:
 
 What still works: the editor, the Project view, search, the PHP and Lua indexes, Go to
 Declaration, completion from the built-in analysis, language servers installed outside the
-project (for example a server from npm or Forge's own install), Git, Local History,
-databases, the HTTP client and [Deployment](deployment.md) actions you start yourself (upload,
+project (for example a server from npm or Forge's own install), Local History, your global
+data sources, the HTTP client and [Deployment](deployment.md) actions you start yourself (upload,
 download, compare and sync only copy files), and the [Remote Host](remote-host-and-ssh.md)
 tool window with Edit Remote File.
 
@@ -104,8 +109,9 @@ The **terminal** opens in Safe Mode, because you type the commands yourself. The
 settings (`.forge/settings.toml`) cannot choose its shell or environment variables then; your
 user settings are used.
 
-> **Note:** Git runs in Safe Mode, like in PHPStorm. Git itself can run programs a repository
-> configures in `.git/config` (for example `core.fsmonitor`); Forge does not change that.
+> **Note:** Attaching the debugger to a running process or to a debug server is possible in
+> Safe Mode. A server Forge attaches to cannot have Forge start programs, and debugpy's
+> adapter does not run with an interpreter from inside the project.
 
 ## Trusted Locations
 

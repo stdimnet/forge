@@ -42,7 +42,7 @@ With `client` (the default):
 | `known_hosts.rs` | OpenSSH `known_hosts`: which host keys are trusted. |
 | `session.rs` | SSH sessions with russh: host key verification against `known_hosts` (unknown and changed keys need the user's confirmation of the fingerprint), password, key file and ssh-agent authentication, command execution and streams, jump hosts (`ProxyJump`, one session tunnelled through the previous one) and `ProxyCommand`, port forwarding (`direct-tcpip` channels and remote `tcpip-forward` listeners) and forwarded Unix sockets (the Docker API over SSH). |
 | `shell.rs` | SSH terminal sessions (Tools \| Start SSH Session…): `SshSession::open_shell` (`pty-req` for `xterm-256color` + `shell`), output as UTF-8 to a `forge_process::PtySink`, input, window changes, the exit status and closing. |
-| `ssh_config.rs` | OpenSSH client configuration (`~/.ssh/config`): host blocks with patterns and the keywords Forge uses to connect. Like `ssh`, the first value obtained for a keyword wins and `IdentityFile` accumulates. |
+| `ssh_config.rs` | OpenSSH client configuration (`~/.ssh/config`): host blocks with patterns and the keywords Forge uses to connect. Like `ssh`, the first value obtained for a keyword wins and `IdentityFile` accumulates. `expand_proxy_command` refuses a host or user that would be shell syntax in the command (OpenSSH's `valid_hostname` / `valid_ruser` rules); the session then fails to connect (`Route::Refused`). |
 | `store.rs` | Saved SSH configurations on disk (`<config dir>/forge/ssh.toml`), their passwords and passphrases in the OS keychain (service `forge-ssh`, account = configuration id), and the user's OpenSSH files (`~/.ssh/config`, `~/.ssh/known_hosts`). |
 
 ## Main public items

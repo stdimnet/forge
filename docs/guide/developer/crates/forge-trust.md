@@ -34,6 +34,12 @@ The logic behind [Project trust and Safe Mode](../../user/project-trust.md):
   what this machine resolves (symlinks, `/proc/self/root/…`), so remote roots still work by
   their spelling; `server_runs_project_code(id)` lists catalog language servers that execute
   project files (`SERVERS_RUNNING_PROJECT_CODE`; DotNetForge adds `roslyn` and `fsautocomplete`, which load MSBuild projects).
+  A path below `/proc` or `/dev/fd` always counts as the project's (`/proc/self/cwd/tool` names
+  another file in the process that starts in the project folder).
+- `neutral_dir()`: an empty folder in Forge's cache to start the user's own tools in for an
+  untrusted project (`python -c "import debugpy"`, rustup's proxies), which read files of the
+  folder they start in. `SafeMode::flag()` shares the switch with `forge_core::Settings`
+  (`follow_safe_mode`), so an untrusted project's settings name no program.
 - `ssh_session_needs_confirmation(safe_mode, SshTarget)`: an SSH terminal session to a
   deployment server (`SshTarget::ProjectServer`, defined in the project's files) needs the
   user's confirmation in Safe Mode; the user's own SSH configurations

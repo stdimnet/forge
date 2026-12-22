@@ -1668,6 +1668,15 @@ is 145 MiB.
   wraps the backend's launcher and refuses project-local binaries and
   `forge_trust::SERVERS_RUNNING_PROJECT_CODE`. New commands that start project programs must
   check it too.
+- What Safe Mode holds back without a check in each command: the **project settings layer**
+  (`Settings::follow_safe_mode`: only booleans, numbers and a setting's declared enum options
+  count, so no project setting names a program, path or command line; writes of other values
+  to the project scope are refused), **git** in the project folder
+  (`forge_vcs::refuse_git_in`, held by `AppState::hold_git` from `switch_project` and
+  `refresh_safe_mode`; every `forge_vcs::cmd` call and `Repo::open` checks it) and the
+  **project's data sources** (`DbService::with_project_hold`). Probes of the user's own tools
+  (`python -c`, rustup's proxies) start in `forge_trust::neutral_dir()`, never in the
+  project folder, whose files they would read (`rust-toolchain.toml`, a `debugpy.py`).
 - IPC (`src/ipc/trust.ts`): `trust_check({ path }) -> TrustCheck` (before opening a local
   folder), `trust_status() -> TrustStatus | null`, `trust_project({ path?, location? })`,
   `trust_locations()`, `trust_location_add({ path })`, `trust_location_remove({ key })`;

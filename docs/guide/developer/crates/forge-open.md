@@ -33,7 +33,7 @@ Opening files in Forge from the outside world:
 | `live_edit.rs` | Live Edit: which files swap style sheets (`.css`) or reload pages, and the `LiveEditHub` of events paired browsers poll with `GET /api/forge/live-edit?since=<seq>`. |
 | `pairing.rs` | Pairing browsers with Forge. |
 | `project.rs` | What the Browser Companion settings page needs to know about the open project to show the relevant framework snippets first, and the one config change it may apply itself: setting a variable in a dotenv file. |
-| `request.rs` | Open requests as they arrive from the browser extension, `forge://` links and the CLI, plus their validation. |
+| `request.rs` | Open requests as they arrive from the browser extension, `forge://` links and the CLI, plus their validation. Links and the browser extension use `validate_untrusted`, which on Windows refuses network paths (`is_network_path`: UNC and device paths, not WSL's shares) before anything looks at the path. |
 | `resolve.rs` | Map a requested file to a project: the open one, a recent one that has to be opened first, or none (the user has to confirm opening it). |
 | `server.rs` | The Browser Companion's local HTTP API, modelled on JetBrains' built-in server. |
 | `symbols.rs` | Find the declaration of a symbol the browser only knows by name (an Angular component's constructor name, a React component without debug source) in the open project. |

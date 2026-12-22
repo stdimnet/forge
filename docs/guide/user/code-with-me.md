@@ -379,6 +379,11 @@ project) leave the hidden files out. A file you rename to a hidden name (`.env.e
 `.env`) closes in the guests' editors. Laravel code generations from `ide.json` cannot use a
 hidden file as their template, and create only files the guest may create.
 
+The lists follow the file, not the name it is reached by: a symbolic link to a protected or
+hidden file is as protected or hidden as the file. No guest can read or write anything named
+`.git`, at any depth of the project (Git reads its configuration, and the programs it starts,
+from such a file or folder).
+
 ## Settings
 
 Settings | Tools | Code With Me: your name in sessions, the default permission level,
