@@ -1418,6 +1418,7 @@
   "tools.navigation.toolWindowIsNotAvailable": "{value} tool window is not available yet",
   "tools.navigation.couldNotCopy": "Could not copy {what}",
   "tools.navigation.cannotOpen": "Cannot open {value}",
+  "tools.plugins.loadedAnotherPage": "The plugin loaded another page and was stopped.",
   "tools.plugins.noSpecialPermissionsThePlugin": "No special permissions: the plugin only adds UI.",
   "tools.plugins.unknownPublisher": "Unknown publisher",
   "tools.plugins.thisPluginWillBeAbleLabel": "This plugin will be able to:",

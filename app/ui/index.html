@@ -3,6 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Frames (plugins, notebook outputs) hold documents Forge writes; none loads a page. -->
+    <meta http-equiv="Content-Security-Policy" content="frame-src about:" />
     <link rel="icon" type="image/svg+xml" href="/forge.svg" />
     <title>Forge</title>
   </head>

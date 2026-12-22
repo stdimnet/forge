@@ -170,6 +170,16 @@ export function activate(plugin: InstalledPlugin): Promise<void> {
   frame.dataset.forgePlugin = plugin.manifest.id;
   frame.style.display = "none";
   const inst: Instance = { plugin, frame, ready: Promise.resolve(), commandSeq: 0, pendingCommands: new Map() };
+  // The frame holds the plugin's document and nothing else. A second load means the plugin
+  // sent it elsewhere: whatever page is in it now must not speak for the plugin.
+  let loads = 0;
+  frame.addEventListener("load", () => {
+    if (++loads === 1) return;
+    frame.remove();
+    if (instances.get(plugin.manifest.id) === inst) instances.delete(plugin.manifest.id);
+    for (const pending of inst.pendingCommands.values()) pending.reject(new Error(t("tools.plugins.loadedAnotherPage")));
+    inst.pendingCommands.clear();
+  });
   inst.ready = new Promise<void>((resolve, reject) => {
     const onActivated = (event: MessageEvent) => {
       const m = event.data as { forgePlugin?: number; kind?: string; error?: string };

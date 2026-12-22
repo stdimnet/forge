@@ -1418,6 +1418,7 @@
   "tools.navigation.toolWindowIsNotAvailable": "Toolfenster {value} ist noch nicht verfügbar",
   "tools.navigation.couldNotCopy": "{what} konnte nicht kopiert werden",
   "tools.navigation.cannotOpen": "{value} kann nicht geöffnet werden",
+  "tools.plugins.loadedAnotherPage": "Das Plugin hat eine andere Seite geladen und wurde beendet.",
   "tools.plugins.noSpecialPermissionsThePlugin": "Keine besonderen Berechtigungen: das Plugin fügt nur Oberfläche hinzu.",
   "tools.plugins.unknownPublisher": "Unbekannter Herausgeber",
   "tools.plugins.thisPluginWillBeAbleLabel": "Dieses Plugin kann:",
