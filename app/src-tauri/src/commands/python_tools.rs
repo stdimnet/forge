@@ -454,7 +454,7 @@ pub async fn python_debug_plan(
         let ctx = testing::target_context(backend.as_ref(), &target, &docker);
         let dt = forge_runtargets::debug_target(&target, &ctx.mappings);
         return Ok(DebugPlan {
-            listen_host: "0.0.0.0".into(),
+            listen_host: listen_host(target.kind == forge_runtargets::TargetKind::Ssh).into(),
             connect_host: dt.target_host,
             port,
             path_mappings: dt
@@ -484,7 +484,7 @@ pub async fn python_debug_plan(
     let prepared =
         crate::commands::php_interpreters::prepare(&state, backend.as_ref(), interp.wrap_target());
     Ok(DebugPlan {
-        listen_host: "0.0.0.0".into(),
+        listen_host: listen_host(interp.kind == pyforge_interpreters::EnvKind::Ssh).into(),
         connect_host: "127.0.0.1".into(),
         port,
         path_mappings: prepared
@@ -498,6 +498,17 @@ pub async fn python_debug_plan(
         just_my_code,
         sub_process,
     })
+}
+
+/// Where debugpy listens on a target. Over SSH its port is forwarded to the host's
+/// loopback interface, so it listens there and not for the host's whole network; in a
+/// container the published port arrives on the container's own interface.
+fn listen_host(ssh: bool) -> &'static str {
+    if ssh {
+        "127.0.0.1"
+    } else {
+        "0.0.0.0"
+    }
 }
 
 /// The interpreter that runs debugpy's adapter for Attach to Process: the project's,

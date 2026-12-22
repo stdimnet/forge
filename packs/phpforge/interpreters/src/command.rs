@@ -465,7 +465,10 @@ mod tests {
             ..Default::default()
         };
         let w = wrap(&docker, &i, &ctx(&docker, None)).unwrap();
-        assert!(w.args.windows(2).any(|a| a == ["-p", "8080:8080"]));
+        assert!(w
+            .args
+            .windows(2)
+            .any(|a| a == ["-p", "127.0.0.1:8080:8080"]));
         assert!(w.args.contains(&"/opt/project/public".to_string()));
         let compose = PhpInterpreter {
             kind: InterpreterKind::Compose,
@@ -473,7 +476,10 @@ mod tests {
             ..Default::default()
         };
         let w = wrap(&compose, &i, &ctx(&compose, None)).unwrap();
-        assert!(w.args.windows(2).any(|a| a == ["-p", "8080:8080"]));
+        assert!(w
+            .args
+            .windows(2)
+            .any(|a| a == ["-p", "127.0.0.1:8080:8080"]));
         let ssh = PhpInterpreter {
             kind: InterpreterKind::Ssh,
             ..Default::default()

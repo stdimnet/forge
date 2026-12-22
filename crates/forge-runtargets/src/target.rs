@@ -322,6 +322,13 @@ fn or<'a>(s: &'a str, default: &'a str) -> &'a str {
     }
 }
 
+/// `docker run -p` for a port this machine connects to: bound to the loopback interface.
+/// A plain `port:port` listens on every interface, and what listens there is a debugger
+/// (debugpy, Delve, `node --inspect`) that runs what anyone on the network sends it.
+fn published(port: u16) -> String {
+    format!("127.0.0.1:{port}:{port}")
+}
+
 /// The command line that runs `inv` on `target`.
 pub fn wrap(target: &RunTarget, inv: &Invocation, ctx: &TargetContext) -> Result<Wrapped, String> {
     target.validate()?;
@@ -389,7 +396,7 @@ pub fn wrap(target: &RunTarget, inv: &Invocation, ctx: &TargetContext) -> Result
             }
             for p in &publish {
                 args.push("-p".into());
-                args.push(format!("{p}:{p}"));
+                args.push(published(*p));
             }
             if let Some(dir) = &remote_cwd {
                 args.push("-w".into());
@@ -413,7 +420,7 @@ pub fn wrap(target: &RunTarget, inv: &Invocation, ctx: &TargetContext) -> Result
                     args.extend(["run", "--rm", "-T"].map(String::from));
                     for p in &publish {
                         args.push("-p".into());
-                        args.push(format!("{p}:{p}"));
+                        args.push(published(*p));
                     }
                 }
                 // A running container keeps the ports it was started with.
@@ -844,8 +851,14 @@ mod tests {
             direction: DebugDirection::IdeConnects,
         });
         let w = wrap(&t, &i, &ctx(&t)).unwrap();
-        assert!(w.args.windows(2).any(|a| a == ["-p", "8000:8000"]));
-        assert!(w.args.windows(2).any(|a| a == ["-p", "5678:5678"]));
+        assert!(w
+            .args
+            .windows(2)
+            .any(|a| a == ["-p", "127.0.0.1:8000:8000"]));
+        assert!(w
+            .args
+            .windows(2)
+            .any(|a| a == ["-p", "127.0.0.1:5678:5678"]));
         assert!(!w.args.iter().any(|a| a.starts_with("--add-host")));
     }
 
